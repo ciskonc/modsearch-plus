@@ -947,6 +947,41 @@ describe('dsh settings card route', () => {
     );
   });
 
+  it('probes each engine through its own source, so a social-only engine is asked over X', async () => {
+    // N1: the probe used to hardcode `--source web`. A social-only engine
+    // (grok-cli) answers no web query, so the probe failed every run and the
+    // card's light blamed the engine for something the probe itself caused.
+    fakeCli(`
+      const args = process.argv.slice(2);
+      const at = (flag) => args[args.indexOf(flag) + 1];
+      const engine = at('-e');
+      const source = at('--source');
+      if (engine === 'grok-cli' && source !== 'x') {
+        process.stderr.write('grok-cli was probed with --source ' + source);
+        process.exit(1);
+      }
+      if (engine === 'tavily' && source !== 'web') {
+        process.stderr.write('tavily was probed with --source ' + source);
+        process.exit(1);
+      }
+      console.log(JSON.stringify({
+        results: [{ source: 'web', engine, status: 'ok', summary: 'ok', items: [],
+                    attempts: [{ engine, ok: true, durationSeconds: 1 }] }],
+      }));
+    `);
+    await withConfig({ engine: 'tavily' }, async (_handler, _file, stage) => {
+      const { status, body } = await callRoute(
+        stage.routes['modsearch-probe'],
+        postOf({ engines: ['tavily', 'grok-cli'] }),
+      );
+      expect(status).toBe(200);
+      expect(body.results).toEqual([
+        expect.objectContaining({ engine: 'tavily', ok: true }),
+        expect.objectContaining({ engine: 'grok-cli', ok: true }),
+      ]);
+    });
+  });
+
   it('reports a broken config instead of treating it as empty', async () => {
     await withConfig('{ this is not json', async (handler, file) => {
       const read = await callRoute(handler, { method: 'GET', url: '/modsearch/config' });

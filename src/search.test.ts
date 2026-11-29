@@ -1031,3 +1031,110 @@ describe('a parallel run that fails everywhere still answers as JSON', () => {
     expect((entry.warnings as string[]).join(' ')).toContain('failed');
   });
 });
+
+describe('a parallel launch staggers its engines and absorbs a rate limit', () => {
+  // Two fixes out of the 2026-11-28 outage: a same-tick launch stacked every
+  // engine's requests onto the same second — shared keys (minimax and
+  // minimax-websearch) and vendor per-account caps (exa refuses at eight or so
+  // concurrent requests) saw a spike a staggered launch never produces — and a
+  // transient cap refusal failed an engine for the whole cooldown window when
+  // one short backoff retry would have answered.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** One response shape for every branch, so vi.fn's inference stays flat. */
+  function jsonResponse(status: number, bodyText: string) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      statusText: status === 429 ? 'Too Many Requests' : 'OK',
+      json: async () => JSON.parse(bodyText),
+      text: async () => bodyText,
+    };
+  }
+
+  it('starts the second engine a step after the first, not in the same tick', async () => {
+    const firstSeenAt: Record<string, number> = {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const engine = url.includes('firecrawl.dev') ? 'firecrawl' : 'tavily';
+        firstSeenAt[engine] ??= Date.now();
+        return engine === 'firecrawl'
+          ? jsonResponse(
+              200,
+              JSON.stringify({
+                success: true,
+                data: { web: [{ title: 'F', url: 'https://f.example.com/', description: 'd' }] },
+              }),
+            )
+          : jsonResponse(
+              200,
+              JSON.stringify({ results: [{ title: 'T', url: 'https://t.example.com/', content: 'c' }] }),
+            );
+      }),
+    );
+    const result = await runSearch({
+      query: 'stagger',
+      engine: 'firecrawl,tavily',
+      parallel: true,
+      config: { engines: { firecrawl: { apiKey: 'k' }, tavily: { apiKey: 'k' } } },
+      env: BARE_ENV,
+      timeoutMs: 20_000,
+    });
+    const attempts = result.results[0].attempts as EngineAttempt[];
+    expect(attempts.filter((a) => a.ok).map((a) => a.engine).sort())
+      .toEqual(['firecrawl', 'tavily']);
+    // The launch step is 250ms; the assertion leaves room for scheduler jitter.
+    const gap = Math.abs(firstSeenAt.tavily - firstSeenAt.firecrawl);
+    expect(gap).toBeGreaterThanOrEqual(200);
+  }, 30_000);
+
+  it('retries a transient rate-limit refusal once and succeeds', async () => {
+    let calls = 0;
+    const okBody = { results: [{ title: 'A', url: 'https://a.example.com/p', highlights: ['h'] }] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse(429, 'Too Many Requests')
+          : jsonResponse(200, JSON.stringify(okBody));
+      }),
+    );
+    const result = await runSearch({
+      query: 'retry',
+      engine: 'exa',
+      parallel: true,
+      config: { engines: { exa: { apiKey: 'k' } } },
+      env: BARE_ENV,
+      timeoutMs: 30_000,
+    });
+    const attempt = (result.results[0].attempts as EngineAttempt[])[0];
+    expect(attempt).toMatchObject({ engine: 'exa', ok: true });
+    expect(calls).toBe(2);
+  }, 40_000);
+
+  it('does not spend a retry on a quota refusal', async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        calls += 1;
+        return jsonResponse(429, JSON.stringify({ error: 'quota exceeded' }));
+      }),
+    );
+    const result = await runSearch({
+      query: 'quota',
+      engine: 'exa',
+      parallel: true,
+      config: { engines: { exa: { apiKey: 'k' } } },
+      env: BARE_ENV,
+      timeoutMs: 30_000,
+    });
+    expect(result.results[0].status).toBe('unavailable');
+    expect(calls).toBe(1);
+  }, 30_000);
+});

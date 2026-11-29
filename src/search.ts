@@ -1,5 +1,5 @@
 import { engineSettings, loadEffectiveConfig, type ModsearchConfig } from './config.ts';
-import { coolingEntry, type CooldownController } from './cooldown.ts';
+import { coolingEntry, isTransientRateLimit, type CooldownController } from './cooldown.ts';
 import {
   enginesForRole,
   type EngineOutput,
@@ -296,6 +296,50 @@ interface ParallelEngineOutput {
 }
 
 /**
+ * A parallel launch that starts every engine in the same tick stacks all the
+ * requests on the same second: two engines sharing one key (minimax and
+ * minimax-websearch read one key) and vendor per-account concurrency caps
+ * (exa starts refusing at eight or so concurrent requests) see a spike a
+ * staggered launch never produces. The step is small enough that the
+ * engines' own timeouts, not the stagger, still dominate the wall clock.
+ */
+const LAUNCH_STAGGER_MS = 250;
+const LAUNCH_STAGGER_MAX_STEP = 8;
+/** The single backoff wait before a transient rate-limit refusal is retried. */
+const RATE_RETRY_BACKOFF_MS = 2_000;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * One retry for a transient rate limit: a parallel set that launches together
+ * can trip a vendor's per-account concurrency cap even when each individual
+ * engine is well under it, and that kind of cap clears in seconds. Retried
+ * only when the run's budget can absorb the wait plus a real second attempt —
+ * a deadline about to expire just reports the refusal. A quota failure (a
+ * spent budget) is never retried; waiting does not refill it.
+ */
+async function attemptWithRateRetry<T>(
+  attempt: () => Promise<T>,
+  deadline?: RunDeadline,
+): Promise<T> {
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!isTransientRateLimit(error)) {
+      throw error;
+    }
+    const leftMs = deadline ? deadline.at - Date.now() : Number.POSITIVE_INFINITY;
+    if (leftMs <= RATE_RETRY_BACKOFF_MS + 1_000) {
+      throw error;
+    }
+    await delay(RATE_RETRY_BACKOFF_MS);
+    return attempt();
+  }
+}
+
+/**
  * One query, many engines at once. The engine set is an explicit --engine
  * list when one was given, else every search engine flagged `parallel: true`
  * in config; a run that resolves to no engine names the gap instead of
@@ -363,16 +407,18 @@ async function runParallelSearch(context: {
 
   // One attempt per engine: the first configured key, its own timeout budget.
   // Key rotation stays a serial-path concern; a parallel run reports the
-  // failure per engine rather than retrying inside it.
+  // failure per engine rather than retrying inside it. The launch is
+  // staggered and a transient rate limit gets one backoff retry — the two
+  // constants above runParallelSearch explain why.
   const outcomes = await Promise.all(
-    set.map(async (engine): Promise<ParallelEngineOutput> => {
+    set.map(async (engine, index): Promise<ParallelEngineOutput> => {
       const settings = engineSettings(engine.name, config, env);
       const model = options.model || settings.model || engine.defaultModel;
       const apiKeys = splitApiKeys(settings.apiKey);
       const apiKey = apiKeys[0];
       const engineStartedAt = Date.now();
-      try {
-        const output = await withinTime(
+      const attemptOnce = () =>
+        withinTime(
           engine.name,
           engine.execute!({
             mode,
@@ -390,6 +436,11 @@ async function runParallelSearch(context: {
           }),
           deadline ? Math.max(1_000, deadline.at - Date.now()) : timeoutMs,
         );
+      try {
+        if (index > 0) {
+          await delay(LAUNCH_STAGGER_MS * Math.min(index, LAUNCH_STAGGER_MAX_STEP));
+        }
+        const output = await attemptWithRateRetry(attemptOnce, deadline);
         const durationSeconds = (Date.now() - engineStartedAt) / 1000;
         recordHealth(engine.name, { ok: true, durationSeconds });
         attempts.push({

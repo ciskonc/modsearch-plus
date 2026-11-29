@@ -289,6 +289,29 @@ export function parseResetDuration(message: string): number | null {
   return (hours * 3600 + minutes * 60 + seconds) * 1000;
 }
 
+// Failure-wording classes shared by classifyQuota and isTransientRateLimit, so
+// both read the same message the same way: what one treats as transient the
+// other must not treat as a spent budget.
+const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
+const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
+const QUOTA =
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in/i;
+
+/**
+ * Whether a failure reads as a transient per-second rate limit — the vendor
+ * saying "not right now" rather than "not ever". Quota wording wins over rate
+ * wording (a spent budget that also says 429 is not transient), matching
+ * classifyQuota's reading of the same message; an ApiKeyFailureError the
+ * provider itself stamped `rate` is transient by declaration.
+ */
+export function isTransientRateLimit(error: unknown): boolean {
+  if (error instanceof ApiKeyFailureError && error.kind === 'rate') {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return RATE_LIMITED.test(message) && !(MONTHLY_QUOTA.test(message) || QUOTA.test(message));
+}
+
 /**
  * Decide whether an engine failure is the quota class worth remembering, and
  * when the engine should recover. A per-second rate limit is transient, not a
@@ -307,16 +330,11 @@ export function classifyQuota(error: unknown, now: Date): Date | null {
   if (AGENT_LOGIN_REQUIRED.test(message)) {
     return new Date(now.getTime() + 60 * 60_000);
   }
-  const looksRateLimited = /rate.?limit|too many requests|\b429\b/i.test(message);
   // Tavily's monthly plan cap (432) and PAYGO cap (433) are a spent monthly
   // budget carried in the status code, not a per-second blip.
-  const monthlyQuota = /\bhttp 43[23]\b/i.test(message);
-  const looksQuota =
-    monthlyQuota ||
-    /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in/i.test(
-      message,
-    );
-  if (looksRateLimited && !looksQuota) {
+  const monthlyQuota = MONTHLY_QUOTA.test(message);
+  const looksQuota = monthlyQuota || QUOTA.test(message);
+  if (RATE_LIMITED.test(message) && !looksQuota) {
     return null;
   }
   if (!looksQuota) {

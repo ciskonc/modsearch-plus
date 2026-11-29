@@ -348,7 +348,7 @@ function registerWebSearchTool(ctx) {
   ctx.tools.register({
     name: 'web_search_pro',
     description:
-      'Multi-mode web search through the modsearch engine chain. Default: the priority chain the user ordered, one engine at a time with automatic failover. "engines" pins named engines for this run (firecrawl, keenable, youcom, antigravity-cli, tavily, exa, minimax, zhipu, minimax-websearch); "mode": "parallel" runs several whitelisted engines at once and fuses the results with per-item engine attribution — every engine in a parallel run really bills, so reserve it for deep research. Prefer the plain web_search tool for ordinary lookups; reach for this one when the task needs a specific engine or cross-checked multi-engine research. Returns structured evidence with a summary, per-result items (title, URL, snippet, source engines), an uncertainty list, and warnings naming which engines answered or fell over.',
+      'Multi-mode web search through the modsearch engine chain. Default: the user\'s priority chain, one engine at a time with automatic failover. "engines" pins named engines for this run; "mode": "parallel" fans the query across several whitelisted engines at once and fuses the hits — every engine really bills, so reserve it for deep research. Prefer the plain web_search for ordinary lookups; reach for this one when a task needs a specific engine or cross-checked research.',
     parameters: {
       type: 'object',
       properties: {
@@ -364,7 +364,7 @@ function registerWebSearchTool(ctx) {
           type: 'array',
           items: { type: 'string' },
           description:
-            'Engine names to force for this run, tried in order (e.g. ["minimax","zhipu"]). Only applied when the host allows AI engine selection; otherwise ignored with a warning.',
+            'Engine names to force for this run, tried in order: firecrawl, keenable, youcom, antigravity-cli, tavily, exa, minimax, zhipu, minimax-websearch (e.g. ["minimax","zhipu"]). Only applied when the host allows AI engine selection; otherwise ignored with a warning.',
         },
         mode: {
           type: 'string',
@@ -653,6 +653,13 @@ const KEYED_ENGINES = [
   'minimax-websearch',
   'zhipu',
 ];
+/**
+ * Engines whose only role is X search. The probe asks each engine through its
+ * own source: a social-only engine answers no web query, so probing it with
+ * `--source web` failed every run and the traffic light reported a confusing
+ * reason instead of the real one (installed? signed in?).
+ */
+const SOCIAL_ENGINES = new Set(['grok-cli']);
 /** The only engine with a billing-channel mode. */
 const ZHIPU_MODES = ['auto', 'coding', 'rest'];
 /**
@@ -1449,9 +1456,13 @@ function registerConfigRoute(ctx) {
         const results = await Promise.all(
           names.map(async (name) => {
             const startedAt = Date.now();
+            // Each engine through its own source: the explicit `-e` is a hard
+            // force with no fallback, so the failure this reports is the
+            // engine's own, whatever source it serves.
+            const source = SOCIAL_ENGINES.has(name) ? 'x' : 'web';
             try {
               await runCli(
-                ['-q', probeQuery, '-e', name, '--source', 'web', '--max-results', '1',
+                ['-q', probeQuery, '-e', name, '--source', source, '--max-results', '1',
                  '--timeout', '45000', '--deadline', '60000'],
                 AbortSignal.timeout(70_000),
               );
