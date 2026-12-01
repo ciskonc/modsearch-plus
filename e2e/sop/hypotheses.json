@@ -80,10 +80,16 @@
     },
     {
       "id": "H-5.11.5-12",
-      "changelogLine": 18,
+      "changelogLine": 19,
       "files": ["dsh/client.js", "src/dshClient.test.ts"],
       "assertion": "未保存的拖拽改序之后切换「首选引擎」：draft.order 保持用户拖出的顺序（不重建为 doctor 链序），draft.engine = 新选引擎，保存按钮可用；保存后文件 priority 按拖拽序落盘。「放弃修改」仍同时重置顺序与首选引擎。",
       "evidence": { "file": "dsh/client.js", "lines": "1525-1541; src/dshClient.test.ts 'keeps an unsaved reorder when the preferred engine changes'" }
+    },    {
+      "id": "H-5.11.5-13",
+      "changelogLine": 18,
+      "files": ["dsh/client.js", "src/dshClient.test.ts"],
+      "assertion": "保存成功后、readiness 回填前的窗口内，保存/放弃两按钮 disabled（保存已落盘的顺序是文件的顺序，不算待保存改动）；窗口内点「放弃修改」后两按钮仍 disabled；readiness 到达后仍 disabled。单测 'does not let discard undo a save that already landed' 在修复前的 client.js 上必红。",
+      "evidence": { "file": "dsh/client.js", "lines": "dirty 判定的 orderBase（landedState[0].savedOrder 优先于 chain）; src/dshClient.test.ts expectButtonsDisabled('inside the window' / 'after discard inside the window' / 'after the fresh read')" }
     }
   ]
 }

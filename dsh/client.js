@@ -991,10 +991,19 @@ window.__ModuleLoader__.load({
             // light up over a change no save would carry.
             // The ordering as the card shows it, which is what a save would
             // carry; a stable order that matches the file's own is no change.
+            // After a save lands, the file's own order is the one the save
+            // sent, until the fresh read puts it into the summary. In that
+            // window the saved order is the baseline, so it never counts as a
+            // pending change and the buttons stay quiet over nothing.
             const order = Array.isArray(draft.order) ? draft.order : chain;
+            const landed = landedState[0];
+            const orderBase =
+              landed && landed.savedOrder && landed.savedOrder.length === order.length
+                ? landed.savedOrder
+                : chain;
             const orderMoved =
-              chain.length === order.length
-                ? order.some((name, index) => name !== chain[index])
+              orderBase.length === order.length
+                ? order.some((name, index) => name !== orderBase[index])
                 : true;
             const dirty =
               draft.engine !== summary.engine ||
@@ -1797,10 +1806,14 @@ window.__ModuleLoader__.load({
                       // replaced back on screen while the file holds the new
                       // one. The order the save sent is what the file holds
                       // now, so it survives the discard; everything else
-                      // resets to the saved summary as usual.
+                      // resets to the saved summary as usual. The landed
+                      // order stays the window's baseline too: the discard
+                      // dropped no pending change, so the buttons go quiet as
+                      // after any discard, instead of staying live over the
+                      // saved order until the read comes back. The read closes
+                      // the window either way.
                       const landed = landedState[0];
                       const landedOrder = landed && landed.savedOrder ? landed.savedOrder.slice() : null;
-                      landedState[1](null);
                       draftState[1](function (previous) {
                         const reset = nextDraft(summary, summary.engine);
                         if (landedOrder && previous && Array.isArray(previous.order)) {

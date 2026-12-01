@@ -1397,11 +1397,11 @@ describe('a save re-reads what the machine can do now', () => {
   });
 
   it('does not let discard undo a save that already landed', async () => {
-    // Between "saved" and the fresh doctor answer, the two buttons are live
-    // again (the on-screen order is still the one the save sent, which differs
-    // from the doctor order the summary still carries). Discard in that window
-    // used to rebuild the draft from the stale summary, putting the order the
-    // save replaced back on screen while the file held the new one.
+    // Between "saved" and the fresh doctor answer, the on-screen order is still
+    // the one the save sent, which differs from the doctor order the summary
+    // still carries. Discard in that window used to rebuild the draft from the
+    // stale summary, putting the order the save replaced back on screen while
+    // the file held the new one.
     const fresh = [
       { engine: 'tavily', ready: true, reason: 'API key present', keySource: 'file' },
       { engine: 'exa', ready: true, reason: 'API key present', keySource: 'file' },
@@ -1470,12 +1470,28 @@ describe('a save re-reads what the machine can do now', () => {
       index = 0;
       return card.ConfigCard(react, { Input })();
     };
+    const buttonNamed = (label: string) => {
+      nodes.length = 0;
+      render();
+      return nodes.find((node) => node.type === 'button' && node.kids.includes(label)) as
+        | { props: { disabled?: boolean; onClick: () => void } }
+        | undefined;
+    };
+    const expectButtonsDisabled = (stage: string) => {
+      const pair = { save: buttonNamed('Save'), discard: buttonNamed('Discard') };
+      if (!pair.save || !pair.discard) {
+        throw new Error(`no save/discard button at ${stage}`);
+      }
+      expect(pair.save.props.disabled, `${stage}: save`).toBe(true);
+      expect(pair.discard.props.disabled, `${stage}: discard`).toBe(true);
+    };
     render();
-    const save = nodes.find((node) => node.type === 'button' && node.kids.includes('Save'));
+    const save = buttonNamed('Save');
     if (!save) {
       throw new Error('no save button');
     }
-    (save.props.onClick as () => void)();
+    expect(save.props.disabled).toBe(false);
+    save.props.onClick();
     for (let i = 0; i < 20; i++) {
       await Promise.resolve();
     }
@@ -1483,21 +1499,24 @@ describe('a save re-reads what the machine can do now', () => {
     // The save kept the user's order on screen.
     const afterSave = drafts[drafts.length - 1] as { order?: string[] };
     expect(afterSave.order).toEqual(['tavily', 'exa']);
-    // Re-render: the discard handler now closes over the landed order the save
-    // recorded.
-    render();
-    nodes.length = 0;
-    render();
+    // Inside the window the saved order is the file's, so nothing is pending:
+    // both buttons are disabled, exactly as after the read comes back. They
+    // used to stay live here, because the on-screen order was measured against
+    // the stale doctor order and so counted as a pending change.
+    expectButtonsDisabled('inside the window');
 
     // Discard inside the window: the on-screen order must not go back to the
     // stale doctor order while the file holds the saved one.
-    const discard = nodes.find((node) => node.type === 'button' && node.kids.includes('Discard'));
-    if (!discard) {
-      throw new Error('no discard button');
-    }
-    (discard.props.onClick as () => void)();
+    buttonNamed('Discard')?.props.onClick();
     const afterDiscard = drafts[drafts.length - 1] as { order?: string[] };
     expect(afterDiscard.order).toEqual(['tavily', 'exa']);
+    expectButtonsDisabled('after discard inside the window');
+
+    // Once the fresh read lands, the summary carries the saved order and the
+    // window closes: still nothing pending.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(doctorAnswered).toBe(true);
+    expectButtonsDisabled('after the fresh read');
   });
 });
 
