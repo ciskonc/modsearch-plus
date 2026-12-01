@@ -155,7 +155,6 @@ window.__ModuleLoader__.load({
         zhipuModeRest: '账户余额（REST API）',
         dragHandle: '拖动排序',
         moveUp: '上移',
-        moveUp: '上移',
         moveDown: '下移',
         section: '引擎设置',
         automatic: '自动（按故障转移顺序）',
@@ -766,7 +765,7 @@ window.__ModuleLoader__.load({
             .then((r) => (r.ok ? r.json() : null))
             .then((fresh) => {
               if (fresh && Array.isArray(fresh.readiness)) {
-                var merged = Object.assign({}, saved, { readiness: fresh.readiness });
+                const merged = Object.assign({}, saved, { readiness: fresh.readiness });
                 summaryState[1](merged);
                 // The chain order comes from the doctor's list, so the rows on
                 // screen have to follow the fresh one: a save that reordered

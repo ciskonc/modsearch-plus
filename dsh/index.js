@@ -569,7 +569,9 @@ function renderSearchEvidence(value) {
   const warnings = Array.isArray(value.warnings) ? value.warnings : [];
   if (warnings.length > 0) {
     lines.push('', 'Warnings:');
-    warnings.forEach((warning) => lines.push(`- ${warning}`));
+    warnings.forEach((warning) => {
+      lines.push(`- ${warning}`);
+    });
   }
   const items = value.items ?? [];
   if (items.length > 0) {
