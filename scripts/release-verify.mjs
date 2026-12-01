@@ -195,6 +195,8 @@ async function main() {
   const version = opt('--version', pkg.version)
   const run = makeRunner(repoRoot)
   const items = []
+  /* 版本是否真的已经出现在 registry 上：npm view <pkg>@<version> 能取回即算已上线 */
+  let versionLive = false
   const add = (id, verdict, evidence, engine) => {
     items.push({ id, verdict, evidence, cost: { engine, paid: false } })
   }
@@ -242,6 +244,8 @@ async function main() {
         const parsed = JSON.parse(raw)
         attestations = parsed?.attestations ?? null
         source = 'npm view <pkg>@<v> --json'
+        /* npm view <pkg>@<v> 能解析即说明该版本确实存在于 registry（npm 的 --json 不带 version 字段） */
+        versionLive = true
       } catch (e) {
         fetchError = e.message
       }
@@ -295,36 +299,53 @@ async function main() {
         add('workflow-run', UNVERIFIED, `gh run list --workflow release.yml --limit 1 → []（仓库还没有 release.yml 的运行记录）`, 'gh')
       } else if (list[0].conclusion === 'success') {
         add('workflow-run', PASS, `gh run list --workflow release.yml --limit 1 → conclusion=success`, 'gh')
+      } else if (!requireCiPublished && versionLive) {
+        add('workflow-run', UNVERIFIED, `gh run list --workflow release.yml --limit 1 → conclusion=${list[0].conclusion}；但 ${pkgName}@${version} 已在 registry 上线（本地兜底发布），未启用 --require-ci-published 故不判 fail`, 'gh')
       } else {
         add('workflow-run', FAIL, `gh run list --workflow release.yml --limit 1 → conclusion=${list[0].conclusion}`, 'gh')
       }
     }
   }
 
-  /* ⑤ approvals：RUN_ID → gh api .../approvals → 恰好 ["ciskonc"] */
+  /* ⑤ approvals：ref=v<version> 上 npm-publish 环境的 deployment + 其状态历史里的审批落点
+     （不用 --jq：Windows 上 ghOne 走 cmd.exe，jq 表达式里的引号会被吃掉；
+       run 的 /deployments 与 /approvals 两个端点在这里都拿不到数据，故走 ref + deployment statuses） */
   {
-    const idRes = ghOne(run, ['run', 'list', '--repo', repo, '--limit', '1', '--json', 'databaseId'])
-    let runId = null
-    if (idRes.status === 0) {
-      try {
-        const list = JSON.parse(idRes.stdout)
-        runId = Array.isArray(list) && list[0] ? list[0].databaseId : null
-      } catch { runId = null }
-    }
-    if (!runId) {
-      add('approvals', UNVERIFIED, `gh run list --json databaseId 在 ${repo} 没有取到 RUN_ID（无运行记录），无法核验 npm-publish 环境审批`, 'gh')
+    const depRes = ghOne(run, ['api', `repos/${repo}/deployments?ref=v${version}`])
+    if (depRes.status !== 0) {
+      const err = (depRes.stderr || depRes.stdout || '').trim().split(/\r?\n/)[0] || `exit ${depRes.status}`
+      add('approvals', UNVERIFIED, `gh api repos/${repo}/deployments?ref=v${version} 失败：${err}`, 'gh')
     } else {
-      const r = ghOne(run, ['api', `repos/${repo}/actions/runs/${runId}/approvals`, '--jq', '[.[]|select(.environment.name=="npm-publish" and .state=="approved")|.user.login]'])
-      if (r.status !== 0) {
-        const err = (r.stderr || r.stdout || '').trim().split(/\r?\n/)[0] || `exit ${r.status}`
-        add('approvals', UNVERIFIED, `gh api repos/${repo}/actions/runs/${runId}/approvals 失败：${err}`, 'gh')
+      let deps = []
+      try {
+        const parsed = JSON.parse(depRes.stdout)
+        deps = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.deployments) ? parsed.deployments : [])
+      } catch { deps = [] }
+      const npmDeps = deps.filter((d) => d && d.environment === 'npm-publish' && d.id)
+      if (npmDeps.length === 0) {
+        add('approvals', UNVERIFIED, `${repo} 在 ref=v${version} 上没有 npm-publish 环境的 deployment 记录（该版本没有走受保护的发布环境）`, 'gh')
       } else {
-        let list = []
-        try { list = JSON.parse(r.stdout) } catch { list = [] }
+        const list = []
+        const seen = []
+        for (const dep of npmDeps) {
+          const stRes = ghOne(run, ['api', `repos/${repo}/deployments/${dep.id}/statuses`])
+          if (stRes.status !== 0) continue
+          let statuses = []
+          try { statuses = JSON.parse(stRes.stdout) } catch { statuses = [] }
+          const rows = Array.isArray(statuses) ? statuses : []
+          seen.push(`${dep.id}:${rows.map((s) => s && s.state).join('>')}`)
+          // waiting/pending = 仍在等人审批；离开这两态之后的那条才是审批落点
+          for (const one of rows) {
+            if (!one || !one.state) continue
+            if (one.state === 'waiting' || one.state === 'pending') continue
+            const login = one?.creator?.login
+            if (login && !list.includes(login)) list.push(login)
+          }
+        }
         if (approvalsMatch(list)) {
-          add('approvals', PASS, `gh api repos/${repo}/actions/runs/${runId}/approvals 的 npm-publish 已批准用户 = ${JSON.stringify(list)}（要求恰好 ["${DEFAULT_APPROVER}"]）`, 'gh')
+          add('approvals', PASS, `ref=v${version} 的 npm-publish deployment ${seen.join(' | ')} → 审批人 = ${JSON.stringify(list)}（要求恰好 ["${DEFAULT_APPROVER}"]）`, 'gh')
         } else {
-          add('approvals', FAIL, `gh api repos/${repo}/actions/runs/${runId}/approvals 的 npm-publish 已批准用户 = ${JSON.stringify(list)}，要求恰好 ["${DEFAULT_APPROVER}"]`, 'gh')
+          add('approvals', FAIL, `ref=v${version} 的 npm-publish deployment ${seen.join(' | ')} → 审批人 = ${JSON.stringify(list)}，要求恰好 ["${DEFAULT_APPROVER}"]`, 'gh')
         }
       }
     }
