@@ -432,32 +432,49 @@ function buildReport(repoRoot, run, cliBase) {
       } else if (hypotheses.length === 0) {
         push('hypotheses', FAIL, 'e2e/sop/hypotheses.json 为空数组')
       } else {
-        // 文件宇宙：D ∪ S ∪ 当前版本自身的发版 diff
+        // 文件宇宙：D ∪ S ∪ 当前版本的全部改动。
+        // 「当前版本」的判定看 CHANGELOG 的段落，不只看 tag：package.json 的
+        // version 只在发版 commit 才 bump，所以一个进行中的版本在 bump 之前
+        // 仍带着上一版的 version 与 tag，若只按 tag 取 diff 会把上一版的发版
+        // diff 当成本版宇宙，本版早先 push 改过的文件反而落到宇宙之外。
+        // 规则：HEAD 带 tag v<version> → 已发版，取「上一 tag...该 tag」；
+        // 否则进行中，取「上一 tag...HEAD」。两者都没有则不纳入并说明。
         let universe = new Set(D ?? [])
         if (S) for (const f of S) universe.add(f)
         let releaseDiffNote = ''
         const tagList = (run('git', ['tag', '--list']).stdout || '').split(/\r?\n/).map((t) => t.trim()).filter((t) => /^v\d+\.\d+\.\d+$/.test(t))
         const curTag = `v${version}`
-        if (tagList.includes(curTag)) {
+        const previousTagBelow = (tip) => {
           const lower = tagList
             .filter((t) => compareSemver(t.slice(1), version) < 0)
             .sort((a, b) => compareSemver(b.slice(1), a.slice(1)))
-          let picked = null
           for (const t of lower) {
-            if (run('git', ['merge-base', '--is-ancestor', t, curTag]).status !== 0) continue
-            const diffRun = run('git', ['diff', '--name-only', `${t}...${curTag}`])
+            if (run('git', ['merge-base', '--is-ancestor', t, tip]).status !== 0) continue
+            const diffRun = run('git', ['diff', '--name-only', `${t}...${tip}`])
             if (diffRun.status !== 0) continue
-            picked = { tag: t, files: diffRun.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) }
-            break
+            return { tag: t, files: diffRun.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) }
           }
+          return null
+        }
+        const headHasCurTag = run('git', ['tag', '--points-at', 'HEAD']).stdout.split(/\r?\n/).map((s) => s.trim()).includes(curTag)
+        if (tagList.includes(curTag) && headHasCurTag) {
+          const picked = previousTagBelow(curTag)
           if (picked) {
             for (const f of picked.files) universe.add(f)
             releaseDiffNote = `; 发版 diff 集合 ${picked.tag}...${curTag} 共 ${picked.files.length} 个文件`
           } else {
             releaseDiffNote = `; 无可用的前序 tag（${curTag} 之前的 tag 与其无共同祖先）`
           }
+        } else if (tagList.some((t) => compareSemver(t.slice(1), version) < 0)) {
+          const picked = previousTagBelow('HEAD')
+          if (picked) {
+            for (const f of picked.files) universe.add(f)
+            releaseDiffNote = `; 进行中版本 ${version}（HEAD 无 tag ${curTag}）：纳入 ${picked.tag}...HEAD 共 ${picked.files.length} 个文件`
+          } else {
+            releaseDiffNote = `; 无可用的前序 tag，发版 diff 集合未纳入`
+          }
         } else {
-          releaseDiffNote = `; 无 tag ${curTag}，发版 diff 集合未纳入`
+          releaseDiffNote = `; 无 tag ${curTag} 也无前序 tag，发版 diff 集合未纳入`
         }
         const missingOnDisk = []
         const notTracked = []
