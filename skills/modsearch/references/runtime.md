@@ -10,7 +10,7 @@ shell syntax.
 
 ## Pinned version
 
-- Pinned CLI version: 5.11.4
+- Pinned CLI version: 5.11.5
 - npm package: `modsearch-plus`
 - CLI binary name: `modsearch`
 
