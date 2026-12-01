@@ -612,7 +612,10 @@ describeSpawn('a run deadline bounds the whole chain', () => {
     // and whichever fires first is a scheduling detail, not the behavior.
     const message = firecrawl?.error ?? '';
     const capped = Number(
-      /budget \((\d+) ms\)|after \((\d+) ms\)/.exec(message)?.slice(1).find((part) => part !== undefined),
+      /budget \((\d+) ms\)|timed out after (\d+) ms|after \((\d+) ms\)/
+        .exec(message)
+        ?.slice(1)
+        .find((part) => part !== undefined),
     );
     const engineTimedOut = /aborted due to timeout|operation was aborted/i.test(message);
     const detail = `firecrawl attempt: ${JSON.stringify(firecrawl)}`;
