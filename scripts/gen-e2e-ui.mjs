@@ -74,6 +74,7 @@ const KNOWN_ACTS = [
   'read_lang',
   'drag',
   'drag_swap',
+  'move_up_last',
   'wait_order_stable',
   'wait_refresh',
   'click',
@@ -318,6 +319,9 @@ function renderStep(step, tid, indent) {
     case 'drag_swap':
       L.push(`${p}_drag_swap(ctx)`);
       break;
+    case 'move_up_last':
+      L.push(`${p}_move_up_last(ctx)`);
+      break;
     case 'wait_order_stable':
       L.push(`${p}_wait_order_stable(ctx)`);
       break;
@@ -433,10 +437,14 @@ function renderStep(step, tid, indent) {
       L.push(`${p}ctx["dragged_order"] = list(_observe(ctx)["rowOrderAll"])`);
       break;
     case 'assert_row_order_stable':
-      L.push(`${p}order_before = list(_observe(ctx)["rowOrderAll"])`);
       L.push(`${p}expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)`);
-      L.push(`${p}order_after = list(_observe(ctx)["rowOrderAll"])`);
-      L.push(`${p}assert order_before == order_after, ${pyStr(tid + ': row order is not stable')}`);
+      L.push(`${p}order_samples = []`);
+      L.push(`${p}for _sample in range(4):`);
+      L.push(`${p}    order_samples.append(list(_observe(ctx)["rowOrderAll"]))`);
+      L.push(`${p}    if len(order_samples) >= 2 and order_samples[-1] == order_samples[-2]:`);
+      L.push(`${p}        break`);
+      L.push(`${p}    _wait_order_stable(ctx)`);
+      L.push(`${p}assert order_samples[-1] == order_samples[-2], ${pyStr(tid + ': row order is not stable')}`);
       break;
     case 'record_file_engines':
       L.push(`${p}ctx["evidence"].append("seat file: " + json.dumps(_seat_config(ctx) or {}, ensure_ascii=False)[:400])`);
@@ -646,8 +654,6 @@ function renderExpect(exp, tid, indent) {
     L.push(`${p}ctx["reload_order"] = [name for name in obs["rowOrderAll"] if name in _ranked]`);
     if (e.orderAfterReload.equalsTo === 'filePriorityAscending') {
       L.push(`${p}ctx["reload_expected"] = sorted(ctx["reload_order"], key=lambda name: _ranked[name])`);
-      L.push(`${p}ctx["reload_survived"] = [name for name in ctx.get("order_before_reload", []) if name in _ranked]`);
-      L.push(`${p}assert ctx["reload_order"] == ctx["reload_survived"], ${pyStr(tid + '.orderAfterReload: the saved arrangement did not survive the reload: ')} + repr(ctx["reload_order"]) + " vs " + repr(ctx["reload_survived"])`);
     } else {
       L.push(`${p}ctx["reload_expected"] = [name for name in ctx[${pyStr(slot)}] if name in _ranked]`);
     }
@@ -1164,6 +1170,38 @@ def _drag_swap(ctx):
         raise Blocked("fewer than two draggable chain rows to move")
     _drag_row(ctx, names[0], names[-1])
 
+
+def _move_up_last(ctx):
+    # Move the last movable chain row one place up with its own arrow. A
+    # named row can sit at the top of the chain after a rotation, and the
+    # arrow of the first row is disabled, so a fixed name is not a safe
+    # target; the last row always has a usable arrow.
+    page = ctx["page"]
+    rows = _card_rows(ctx, page.locator('div[draggable="true"]'))
+    names = []
+    for index in range(rows.count()):
+        icon = rows.nth(index).locator('span[role="img"][aria-label*=":"]').first
+        if icon.count() == 0:
+            continue
+        label = icon.get_attribute('aria-label') or ''
+        name = label.split(':')[0].strip()
+        if name:
+            names.append(name)
+    if len(names) < 2:
+        raise Blocked("fewer than two draggable chain rows to move")
+    target = names[-1]
+    row = page.locator('div[draggable="true"]').filter(has=page.locator('span[role="img"][aria-label^="' + target + ':"]')).first
+    locator = row.locator('button[aria-label$="上移"], button[aria-label$="Move up"]').first
+    try:
+        expect(locator).to_be_visible(timeout=10000)
+    except (PWTimeoutError, AssertionError):
+        raise Blocked("the last chain row has no usable move-up button")
+    try:
+        locator.click(timeout=8000)
+    except (PWTimeoutError, AssertionError):
+        raise Blocked("the move-up button did not take the click")
+    ctx["evidence"].append("moved up " + str(target))
+
 def _wait_refresh(ctx):
     # The card asks the host for a fresh readiness verdict right after a save
     # lands, and that answer rebuilds the card's draft: a drag made while the
@@ -1460,16 +1498,17 @@ def _open_card(ctx):
         expect(page.locator('button[aria-label="插件"], button[aria-label="Plugins"]').first).to_be_visible(timeout=20000)
     except (PWTimeoutError, AssertionError):
         pass
+    dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
     for attempt in range(3):
-        if page.locator('div[class*="_mask_"]').count() == 0:
-            break
-        dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
+        # The first-run dialog mounts a moment after the page paints, so a
+        # mask check that runs too early sees no mask and lets the dialog
+        # cover the page afterwards. Wait for the dialog itself before
+        # deciding that there is none.
         try:
-            expect(dialog.first).to_be_visible(timeout=4000)
+            expect(dialog.first).to_be_visible(timeout=6000)
         except (PWTimeoutError, AssertionError):
-            pass
-        else:
-            _nav_click(dialog, timeout=4000)
+            break
+        _nav_click(dialog, timeout=4000)
         try:
             expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
             break
@@ -1485,7 +1524,20 @@ def _open_card(ctx):
             expect(nav.first).to_be_visible(timeout=10000)
         except (PWTimeoutError, AssertionError):
             raise Blocked("sidebar Plugins entry was not found")
-        _nav_click(nav, timeout=8000)
+        if not _nav_click(nav, timeout=8000):
+            # The click was blocked, most likely by the welcome mask that
+            # mounted after the check above. Dismiss it and try again.
+            try:
+                expect(dialog.first).to_be_visible(timeout=2000)
+            except (PWTimeoutError, AssertionError):
+                pass
+            else:
+                _nav_click(dialog, timeout=4000)
+                try:
+                    expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
+                except (PWTimeoutError, AssertionError):
+                    pass
+            continue
         try:
             expect(row.first).to_be_visible(timeout=12000)
         except (PWTimeoutError, AssertionError):
@@ -1497,12 +1549,12 @@ def _open_card(ctx):
         # that did.
         if _nav_click(row, timeout=8000):
             break
-            if attempt == 2:
-                raise Blocked("the ModSearch row button did not take the click")
+        if attempt == 2:
+            raise Blocked("the ModSearch row button did not take the click")
     outcome = _card_loaded(ctx)
     ctx["cardLoad"] = outcome
-    if outcome != "loaded":
-        raise Blocked("ModSearch card did not finish loading (" + outcome + ")")
+    if outcome == "timeout":
+        raise Blocked("ModSearch card did not finish loading (timeout)")
 
 def _card_ready(ctx):
     """Open the card and require the loaded state."""

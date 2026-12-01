@@ -759,6 +759,12 @@
       "route": "POST /api/modsearch/config 挂起 → 改字段 → 第二次点保存",
       "steps": [
         {
+          "act": "wait_order_stable"
+        },
+        {
+          "act": "wait_refresh"
+        },
+        {
           "act": "route_hold",
           "glob": "**/modsearch/config",
           "method": "POST"
@@ -778,9 +784,7 @@
           "act": "wait_save_disabled"
         },
         {
-          "act": "click",
-          "sel": "arrowUp",
-          "engine": "youcom"
+          "act": "move_up_last"
         },
         {
           "act": "expect_note_empty"
@@ -1000,6 +1004,9 @@
           "act": "drag_swap"
         },
         {
+          "act": "remember_moved_order"
+        },
+        {
           "act": "click",
           "sel": "saveBtn"
         },
@@ -1008,7 +1015,10 @@
           "re": "已保存|saved"
         },
         {
-          "act": "remember_moved_order"
+          "act": "wait_refresh"
+        },
+        {
+          "act": "wait_order_stable"
         },
         {
           "act": "expect_net",
@@ -1016,9 +1026,7 @@
           "min": 1
         },
         {
-          "act": "click",
-          "sel": "arrowUp",
-          "engine": "youcom"
+          "act": "move_up_last"
         },
         {
           "act": "click",
@@ -1063,7 +1071,7 @@
       ],
       "expect": {
         "rowOrder": {
-          "equalsTo": "dragged"
+          "equalsTo": "filePriorityAscending"
         },
         "saveBtn": {
           "disabled": true

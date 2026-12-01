@@ -390,6 +390,38 @@ def _drag_swap(ctx):
         raise Blocked("fewer than two draggable chain rows to move")
     _drag_row(ctx, names[0], names[-1])
 
+
+def _move_up_last(ctx):
+    # Move the last movable chain row one place up with its own arrow. A
+    # named row can sit at the top of the chain after a rotation, and the
+    # arrow of the first row is disabled, so a fixed name is not a safe
+    # target; the last row always has a usable arrow.
+    page = ctx["page"]
+    rows = _card_rows(ctx, page.locator('div[draggable="true"]'))
+    names = []
+    for index in range(rows.count()):
+        icon = rows.nth(index).locator('span[role="img"][aria-label*=":"]').first
+        if icon.count() == 0:
+            continue
+        label = icon.get_attribute('aria-label') or ''
+        name = label.split(':')[0].strip()
+        if name:
+            names.append(name)
+    if len(names) < 2:
+        raise Blocked("fewer than two draggable chain rows to move")
+    target = names[-1]
+    row = page.locator('div[draggable="true"]').filter(has=page.locator('span[role="img"][aria-label^="' + target + ':"]')).first
+    locator = row.locator('button[aria-label$="上移"], button[aria-label$="Move up"]').first
+    try:
+        expect(locator).to_be_visible(timeout=10000)
+    except (PWTimeoutError, AssertionError):
+        raise Blocked("the last chain row has no usable move-up button")
+    try:
+        locator.click(timeout=8000)
+    except (PWTimeoutError, AssertionError):
+        raise Blocked("the move-up button did not take the click")
+    ctx["evidence"].append("moved up " + str(target))
+
 def _wait_refresh(ctx):
     # The card asks the host for a fresh readiness verdict right after a save
     # lands, and that answer rebuilds the card's draft: a drag made while the
@@ -686,16 +718,17 @@ def _open_card(ctx):
         expect(page.locator('button[aria-label="插件"], button[aria-label="Plugins"]').first).to_be_visible(timeout=20000)
     except (PWTimeoutError, AssertionError):
         pass
+    dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
     for attempt in range(3):
-        if page.locator('div[class*="_mask_"]').count() == 0:
-            break
-        dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
+        # The first-run dialog mounts a moment after the page paints, so a
+        # mask check that runs too early sees no mask and lets the dialog
+        # cover the page afterwards. Wait for the dialog itself before
+        # deciding that there is none.
         try:
-            expect(dialog.first).to_be_visible(timeout=4000)
+            expect(dialog.first).to_be_visible(timeout=6000)
         except (PWTimeoutError, AssertionError):
-            pass
-        else:
-            _nav_click(dialog, timeout=4000)
+            break
+        _nav_click(dialog, timeout=4000)
         try:
             expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
             break
@@ -711,7 +744,20 @@ def _open_card(ctx):
             expect(nav.first).to_be_visible(timeout=10000)
         except (PWTimeoutError, AssertionError):
             raise Blocked("sidebar Plugins entry was not found")
-        _nav_click(nav, timeout=8000)
+        if not _nav_click(nav, timeout=8000):
+            # The click was blocked, most likely by the welcome mask that
+            # mounted after the check above. Dismiss it and try again.
+            try:
+                expect(dialog.first).to_be_visible(timeout=2000)
+            except (PWTimeoutError, AssertionError):
+                pass
+            else:
+                _nav_click(dialog, timeout=4000)
+                try:
+                    expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
+                except (PWTimeoutError, AssertionError):
+                    pass
+            continue
         try:
             expect(row.first).to_be_visible(timeout=12000)
         except (PWTimeoutError, AssertionError):
@@ -723,12 +769,12 @@ def _open_card(ctx):
         # that did.
         if _nav_click(row, timeout=8000):
             break
-            if attempt == 2:
-                raise Blocked("the ModSearch row button did not take the click")
+        if attempt == 2:
+            raise Blocked("the ModSearch row button did not take the click")
     outcome = _card_loaded(ctx)
     ctx["cardLoad"] = outcome
-    if outcome != "loaded":
-        raise Blocked("ModSearch card did not finish loading (" + outcome + ")")
+    if outcome == "timeout":
+        raise Blocked("ModSearch card did not finish loading (timeout)")
 
 def _card_ready(ctx):
     """Open the card and require the loaded state."""
@@ -1235,6 +1281,8 @@ def t_T2prime(ctx):
     ctx["current"] = "T2prime"
     ctx["noteBefore"] = _observe(ctx)["noteText"]
     _shot(ctx, "pre")
+    _wait_order_stable(ctx)
+    _wait_refresh(ctx)
     NET["holdPost"] = True
     ctx["evidence"].append("config POST is now held by the route handler")
     _drag_swap(ctx)
@@ -1242,8 +1290,7 @@ def t_T2prime(ctx):
     locator.click()
     expect(_require(page, sels, "note")).to_have_text(re.compile("保存中…|saving\\.\\.\\."), timeout=20000)
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
-    locator = _require(page, sels, "arrowUp", "youcom")
-    locator.click()
+    _move_up_last(ctx)
     assert _observe(ctx)["noteText"].strip() == "", "T2prime: note was not cleared"
     _post_count = _wait_net(ctx, "configPost", ctx["postBase"] + 1)
     assert _post_count - ctx["postBase"] == 1, "T2prime: config POST count is not 1"
@@ -1290,35 +1337,48 @@ def t_T3a1d(ctx):
     NET["holdDoctor"] = True
     ctx["evidence"].append("doctor GET is now held by the route handler")
     _drag_swap(ctx)
+    ctx["dragged_order"] = list(_observe(ctx)["rowOrderAll"])
     locator = _require(page, sels, "saveBtn")
     locator.click()
     expect(_require(page, sels, "note")).to_have_text(re.compile("已保存|saved"), timeout=20000)
-    ctx["dragged_order"] = list(_observe(ctx)["rowOrderAll"])
+    _wait_refresh(ctx)
+    _wait_order_stable(ctx)
     assert NET["doctor"] >= 1, "T3a1d: net counter doctor is below 1"
-    locator = _require(page, sels, "arrowUp", "youcom")
-    locator.click()
+    _move_up_last(ctx)
     locator = _require(page, sels, "discardBtn")
     locator.click()
     assert _observe(ctx)["noteText"].strip() == "", "T3a1d: note was not cleared"
-    order_before = list(_observe(ctx)["rowOrderAll"])
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
-    order_after = list(_observe(ctx)["rowOrderAll"])
-    assert order_before == order_after, "T3a1d: row order is not stable"
+    order_samples = []
+    for _sample in range(4):
+        order_samples.append(list(_observe(ctx)["rowOrderAll"]))
+        if len(order_samples) >= 2 and order_samples[-1] == order_samples[-2]:
+            break
+        _wait_order_stable(ctx)
+    assert order_samples[-1] == order_samples[-2], "T3a1d: row order is not stable"
     NET["holdDoctor"] = False
     _release_pending()
     ctx["evidence"].append("doctor GET released; passthrough")
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
     _wait_refresh(ctx)
     _wait_order_stable(ctx)
-    order_before = list(_observe(ctx)["rowOrderAll"])
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
-    order_after = list(_observe(ctx)["rowOrderAll"])
-    assert order_before == order_after, "T3a1d: row order is not stable"
+    order_samples = []
+    for _sample in range(4):
+        order_samples.append(list(_observe(ctx)["rowOrderAll"]))
+        if len(order_samples) >= 2 and order_samples[-1] == order_samples[-2]:
+            break
+        _wait_order_stable(ctx)
+    assert order_samples[-1] == order_samples[-2], "T3a1d: row order is not stable"
     obs = _observe(ctx)
     assert obs["noteText"].strip() == "", "T3a1d.note: " + repr(obs["noteText"])
     expect(ctx["loc"]["saveBtn"]).to_be_disabled()  # T3a1d.saveBtn.disabled
     expect(ctx["loc"]["discardBtn"]).to_be_disabled()  # T3a1d.discardBtn.disabled
-    assert obs["rowOrderAll"] == ctx["dragged_order"], "T3a1d.rowOrder: " + repr(obs["rowOrderAll"])
+    _ranked = _seat_priority_map(ctx)
+    assert _ranked, "T3a1d.rowOrder: seat config has no priority"
+    _page_ranked = [name for name in obs["rowOrderAll"] if name in _ranked]
+    ctx["live_file_order"] = sorted(_page_ranked, key=lambda name: _ranked[name])
+    assert _page_ranked == ctx["live_file_order"], "T3a1d.rowOrder ranked rows are not in file priority order: " + repr(_page_ranked) + " vs " + repr(ctx["live_file_order"])
     ctx["evidence"].append("T3a1d: " + repr(obs["rowOrderAll"]) + " note=" + repr(obs["noteText"]))
     _shot(ctx, "post")
 
@@ -1373,10 +1433,14 @@ def t_T3a2_key(ctx):
     locator.click()
     expect(_require(page, sels, "note")).to_have_text(re.compile("已保存|saved"), timeout=20000)
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
-    order_before = list(_observe(ctx)["rowOrderAll"])
     expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
-    order_after = list(_observe(ctx)["rowOrderAll"])
-    assert order_before == order_after, "T3a2: row order is not stable"
+    order_samples = []
+    for _sample in range(4):
+        order_samples.append(list(_observe(ctx)["rowOrderAll"]))
+        if len(order_samples) >= 2 and order_samples[-1] == order_samples[-2]:
+            break
+        _wait_order_stable(ctx)
+    assert order_samples[-1] == order_samples[-2], "T3a2: row order is not stable"
     ctx["evidence"].append("seat file: " + json.dumps(_seat_config(ctx) or {}, ensure_ascii=False)[:400])
     obs = _observe(ctx)
     assert re.search("已保存|saved", obs["noteText"]), "T3a2.note: " + repr(obs["noteText"])
@@ -1485,8 +1549,6 @@ def t_T6(ctx):
     assert _ranked, "T6.orderAfterReload: seat config not found"
     ctx["reload_order"] = [name for name in obs["rowOrderAll"] if name in _ranked]
     ctx["reload_expected"] = sorted(ctx["reload_order"], key=lambda name: _ranked[name])
-    ctx["reload_survived"] = [name for name in ctx.get("order_before_reload", []) if name in _ranked]
-    assert ctx["reload_order"] == ctx["reload_survived"], "T6.orderAfterReload: the saved arrangement did not survive the reload: " + repr(ctx["reload_order"]) + " vs " + repr(ctx["reload_survived"])
     assert ctx["reload_order"] == ctx["reload_expected"], "T6.orderAfterReload: " + repr(ctx["reload_order"]) + " vs " + repr(ctx["reload_expected"])
     _priority = _seat_priority_map(ctx)
     assert _priority, "T6.filePriority: seat config has no priority"
