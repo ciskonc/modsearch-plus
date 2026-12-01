@@ -1,0 +1,2750 @@
+{
+  "version": "3.2.1",
+  "generatedFor": "e2e-sop-v3.2 §3.2 UI interaction state machine",
+  "source": {
+    "spec": "C:/Users/Gamer/Desktop/agent/07_EXPORTS/modsearch/e2e-check-sop/e2e-sop-v3.2.md",
+    "client": "C:/Users/Gamer/Desktop/agent/01_PROJECTS/modsearch/src/modsearch-fork/dsh/client.js",
+    "index": "C:/Users/Gamer/Desktop/agent/01_PROJECTS/modsearch/src/modsearch-fork/dsh/index.js",
+    "sha256": {
+      "client.js": "034460cba0feb60f8f8d8d4ea005d34fd31643a06216efd79473a5ed42f67491",
+      "index.js": "2ace97d64d26eec660a60834b90eff93be36e1856c093a0dba509ca9b3bbdaa2"
+    }
+  },
+  "selectors": {
+    "cardToggle": {
+      "candidates": [
+        "button[aria-expanded]"
+      ],
+      "lines": [
+        1683,
+        1687,
+        1688,
+        1710,
+        1725
+      ],
+      "zh": "搜索引擎（ModSearch）卡片标题按钮，aria-expanded 标记展开态",
+      "en": "Search engine (ModSearch) card title button, aria-expanded marks open state",
+      "note": "同一页面内仅此一个 aria-expanded 按钮"
+    },
+    "note": {
+      "candidates": [
+        "div:has(> button:text-is(\"放弃修改\")) > [role=\"status\"]",
+        "div:has(> button:text-is(\"Discard\")) > [role=\"status\"]",
+        "div:has(> [role=\"status\"]) > [role=\"status\"]"
+      ],
+      "lines": [
+        1536,
+        1549,
+        1552,
+        1559
+      ],
+      "zh": "底部状态行（role=status）",
+      "en": "footer status line (role=status)",
+      "note": "加载/失败态另有一处 role=status（client.js:855）；带 button 的那个 div 才是 footer"
+    },
+    "saveBtn": {
+      "candidates": [
+        "button:has-text(\"保存\")",
+        "button:has-text(\"Save\")",
+        "div:has(> [role=\"status\"]) > button >> nth=1"
+      ],
+      "lines": [
+        1586,
+        1590,
+        1644,
+        1647
+      ],
+      "zh": "保存",
+      "en": "Save",
+      "note": "footer 内第一个按钮是「放弃修改」，第二个是「保存」"
+    },
+    "discardBtn": {
+      "candidates": [
+        "button:has-text(\"放弃修改\")",
+        "button:has-text(\"Discard\")",
+        "div:has(> [role=\"status\"]) > button >> nth=0"
+      ],
+      "lines": [
+        1561,
+        1565,
+        1581,
+        1584
+      ],
+      "zh": "放弃修改",
+      "en": "Discard",
+      "note": "footer 内第一个按钮"
+    },
+    "probeBtn": {
+      "candidates": [
+        "button:has-text(\"立即测试\")",
+        "button:has-text(\"测试中…\")",
+        "button:has-text(\"Test now\")",
+        "button:has-text(\"Probing…\")"
+      ],
+      "lines": [
+        1420,
+        1423,
+        1424,
+        1426,
+        1429,
+        1430,
+        1431,
+        1468
+      ],
+      "zh": "立即测试 / 测试中…",
+      "en": "Test now / Probing…",
+      "note": "无 aria-label、无 role=group 包裹，文本即 probeValue||t.probe"
+    },
+    "chainGroup": {
+      "candidates": [
+        "div:has(> div[draggable=\"true\"])",
+        "div[draggable=\"true\"]"
+      ],
+      "lines": [
+        1361,
+        1362,
+        1368,
+        1378,
+        1396
+      ],
+      "zh": "自动引擎链（fieldRow 内容容器，直接子节点是引擎行）",
+      "en": "automatic engine chain (fieldRow content container, engine rows are direct children)",
+      "note": "链区没有 role=group，只有 fieldRow 的标题文本"
+    },
+    "row": {
+      "candidates": [
+        "div[draggable=\"true\"]"
+      ],
+      "lines": [
+        1108,
+        1111,
+        1112
+      ],
+      "zh": "链上引擎行（行根 div 带 draggable）",
+      "en": "chain engine row (row root div is draggable)",
+      "note": "把手 span 自身也带 draggable=true，定位行时用行根的子结构排除"
+    },
+    "rowHandle": {
+      "candidates": [
+        "div[draggable=\"true\"] > span[draggable=\"true\"]"
+      ],
+      "lines": [
+        1145,
+        1148,
+        1150,
+        1166
+      ],
+      "zh": "拖动排序把手（aria-hidden，无独立可读名）",
+      "en": "drag handle (aria-hidden, no accessible name)",
+      "note": "U2 要求从把手按下；把手不可见但可命中"
+    },
+    "light": {
+      "candidates": [
+        "span[role=\"img\"]"
+      ],
+      "lines": [
+        1009,
+        1010,
+        1014,
+        1018,
+        1020,
+        1187,
+        1189,
+        1190,
+        1193
+      ],
+      "zh": "上次调用成功 / 上次调用失败 / 从未调用",
+      "en": "last call succeeded / last call failed / never called",
+      "note": "aria-label 形如 `name: trafficGreen`"
+    },
+    "arrowUp": {
+      "candidates": [
+        "div[draggable=\"true\"]:has(span[role=\"img\"][aria-label^=\"{engine}:\"]) button[aria-label$=\"上移\"]",
+        "div[draggable=\"true\"]:has(span[role=\"img\"][aria-label^=\"{engine}:\"]) button[aria-label$=\"Move up\"]"
+      ],
+      "lines": [
+        987,
+        992,
+        1184
+      ],
+      "zh": "上移",
+      "en": "Move up"
+    },
+    "arrowDown": {
+      "candidates": [
+        "div[draggable=\"true\"]:has(span[role=\"img\"][aria-label^=\"{engine}:\"]) button[aria-label$=\"下移\"]",
+        "div[draggable=\"true\"]:has(span[role=\"img\"][aria-label^=\"{engine}:\"]) button[aria-label$=\"Move down\"]"
+      ],
+      "lines": [
+        987,
+        992,
+        1185
+      ],
+      "zh": "下移",
+      "en": "Move down"
+    },
+    "failoverCheckbox": {
+      "candidates": [
+        "input[type=\"checkbox\"][aria-label$=\"故障转移\"]",
+        "input[type=\"checkbox\"][aria-label$=\"failover\"]"
+      ],
+      "lines": [
+        1035,
+        1048,
+        1051,
+        1243,
+        1246,
+        1253
+      ],
+      "zh": "故障转移勾选框",
+      "en": "failover checkbox",
+      "note": "aria-label 形如 `name 故障转移` / `name failover`；勾选状态即引擎是否 enabled"
+    },
+    "parallelCheckbox": {
+      "candidates": [
+        "input[type=\"checkbox\"][aria-label$=\"并\"]",
+        "input[type=\"checkbox\"][aria-label$=\" P\"]"
+      ],
+      "lines": [
+        1035,
+        1048,
+        1051,
+        1229,
+        1240
+      ],
+      "zh": "并行勾选框",
+      "en": "parallel checkbox",
+      "note": "aria-label 形如 `name 并` / `name P`"
+    },
+    "zhipuChannel": {
+      "candidates": [
+        "select[aria-label$=\"智谱通道\"]",
+        "select[aria-label$=\"Zhipu channel\"]"
+      ],
+      "lines": [
+        1060,
+        1063,
+        1066,
+        1069,
+        1089,
+        1091
+      ],
+      "zh": "智谱通道",
+      "en": "Zhipu channel",
+      "note": "只在 zhipu 行渲染；该行要求 zhipu 为 ready"
+    },
+    "engineSelect": {
+      "candidates": [
+        "label:has-text(\"首选引擎\") select",
+        "label:has-text(\"Preferred engine\") select"
+      ],
+      "lines": [
+        1279,
+        1281,
+        1284,
+        1302,
+        1312
+      ],
+      "zh": "首选引擎",
+      "en": "Preferred engine",
+      "note": "fieldRow 内的裸 select，无 aria-label，只能靠 label 文本定位"
+    },
+    "apiKeyInput": {
+      "candidates": [
+        "label:has-text(\"API 密钥\") input",
+        "label:has-text(\"API key\") input"
+      ],
+      "lines": [
+        945,
+        948,
+        1317,
+        1334
+      ],
+      "zh": "API 密钥",
+      "en": "API key",
+      "note": "仅当选中引擎是 keyed 引擎时渲染（client.js:1317 附近按 draft.engine 判定）"
+    },
+    "badge": {
+      "candidates": [
+        "span:has-text(\"未配置密钥\")",
+        "span:has-text(\"no key configured\")"
+      ],
+      "lines": [
+        188,
+        123,
+        1196,
+        1206,
+        1216
+      ],
+      "zh": "未配置密钥徽标",
+      "en": "no key configured badge",
+      "note": "行内引擎名右侧的小徽标"
+    }
+  },
+  "transitions": [
+    {
+      "id": "T0",
+      "trigger": "打开「搜索引擎（ModSearch）」卡片，未做任何修改",
+      "pre": {
+        "transition": null,
+        "setup": []
+      },
+      "route": "/api/modsearch/summary → /api/modsearch/config?doctor=1",
+      "steps": [
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        },
+        {
+          "act": "read_lang"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "empty": true
+        },
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        },
+        "rowOrder": {
+          "equalsTo": "t0"
+        },
+        "enabledSet": {
+          "containsAll": [
+            "keenable",
+            "youcom"
+          ]
+        }
+      },
+      "net": {
+        "summary": 1,
+        "doctor": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1683,
+            1724
+          ],
+          [
+            1549,
+            1560
+          ],
+          [
+            897,
+            919
+          ]
+        ]
+      },
+      "lines": [
+        897,
+        898,
+        899,
+        900,
+        901,
+        1549,
+        1559,
+        1565,
+        1581,
+        1590,
+        1683,
+        1710
+      ],
+      "variants": {
+        "narrow": {
+          "steps": [
+            {
+              "act": "set_viewport",
+              "width": 800,
+              "height": 900
+            },
+            {
+              "act": "assert_single_column"
+            },
+            {
+              "act": "assert_button_visible"
+            }
+          ],
+          "cleanup": [
+            {
+              "act": "set_viewport",
+              "width": 1440,
+              "height": 900
+            }
+          ],
+          "expect": {}
+        },
+        "console": {
+          "steps": [
+            {
+              "act": "assert_no_console_errors"
+            }
+          ],
+          "expect": {}
+        },
+        "badge": {
+          "steps": [
+            {
+              "act": "assert_badge_text"
+            }
+          ],
+          "expect": {}
+        }
+      }
+    },
+    {
+      "id": "T1",
+      "trigger": "在链上拖动一行（keenable → youcom），或任一改动动作",
+      "pre": {
+        "transition": "T0",
+        "setup": []
+      },
+      "route": "无网络请求（纯本地重排）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "read_lang"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "counter",
+          "event": "dragend",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "saveBtn": {
+          "disabled": false
+        },
+        "discardBtn": {
+          "disabled": false
+        },
+        "rowOrder": {
+          "equalsTo": "dragged"
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1108,
+            1141
+          ],
+          [
+            1145,
+            1167
+          ],
+          [
+            1219,
+            1228
+          ],
+          [
+            897,
+            919
+          ]
+        ]
+      },
+      "lines": [
+        1108,
+        1112,
+        1113,
+        1116,
+        1117,
+        1120,
+        1121,
+        1127,
+        1145,
+        1150,
+        1166,
+        1224,
+        898,
+        901
+      ],
+      "variants": {
+        "arrow": {
+          "steps": [
+            {
+              "act": "click",
+              "sel": "arrowUp",
+              "engine": "youcom"
+            },
+            {
+              "act": "wait_save_enabled"
+            },
+            {
+              "act": "remember_moved_order"
+            }
+          ],
+          "expect": {
+            "saveBtn": {
+              "disabled": false
+            },
+            "discardBtn": {
+              "disabled": false
+            },
+            "rowOrder": {
+              "equalsTo": "dragged"
+            }
+          }
+        },
+        "key": {
+          "steps": [
+            {
+              "act": "select_option",
+              "sel": "engineSelect",
+              "value": "exa"
+            },
+            {
+              "act": "wait_rows",
+              "sel": "row",
+              "min": 1
+            },
+            {
+              "act": "fill",
+              "sel": "apiKeyInput",
+              "value": "sop-fake-key-1"
+            },
+            {
+              "act": "expect_input_value",
+              "sel": "apiKeyInput",
+              "value": "sop-fake-key-1"
+            },
+            {
+              "act": "read_lang"
+            }
+          ],
+          "expect": {
+            "saveBtn": {
+              "disabled": false
+            },
+            "discardBtn": {
+              "disabled": false
+            }
+          }
+        },
+        "keyboard": {
+          "steps": [
+            {
+              "act": "focus",
+              "sel": "arrowUp",
+              "engine": "youcom"
+            },
+            {
+              "act": "assert_focusable",
+              "sel": "arrowUp",
+              "engine": "youcom"
+            },
+            {
+              "act": "assert_unique_aria",
+              "sel": "arrowUp",
+              "engine": "youcom"
+            },
+            {
+              "act": "press",
+              "sel": "arrowUp",
+              "engine": "youcom",
+              "key": "Enter"
+            },
+            {
+              "act": "wait_save_enabled"
+            },
+            {
+              "act": "remember_moved_order"
+            }
+          ],
+          "expect": {
+            "saveBtn": {
+              "disabled": false
+            },
+            "discardBtn": {
+              "disabled": false
+            },
+            "rowOrder": {
+              "equalsTo": "dragged"
+            }
+          }
+        },
+        "checkbox": {
+          "steps": [
+            {
+              "act": "click",
+              "sel": "failoverCheckbox",
+              "engine": "keenable"
+            },
+            {
+              "act": "wait_save_enabled"
+            },
+            {
+              "act": "expect_enabled_flipped",
+              "engine": "keenable"
+            }
+          ],
+          "expect": {
+            "saveBtn": {
+              "disabled": false
+            },
+            "discardBtn": {
+              "disabled": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "T2",
+      "trigger": "点击「保存」，请求尚未返回",
+      "pre": {
+        "transition": "T1",
+        "setup": [
+          {
+            "act": "drag",
+            "from": "keenable",
+            "to": "youcom"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config（挂起）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "保存中…|saving\\.\\.\\."
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "保存中…|saving\\.\\.\\."
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "re": "保存中…|saving\\.\\.\\."
+        },
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        }
+      },
+      "net": {
+        "configPost": 1
+      },
+      "cleanup": [
+        {
+          "act": "release_pending"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1586,
+            1648
+          ],
+          [
+            921,
+            926
+          ]
+        ]
+      },
+      "lines": [
+        1590,
+        1591,
+        1592,
+        1593,
+        1597,
+        1565,
+        1581,
+        921,
+        926
+      ]
+    },
+    {
+      "id": "T2prime",
+      "trigger": "保存进行中（note=保存中…）时修改任一字段",
+      "pre": {
+        "transition": "T2",
+        "setup": [
+          {
+            "act": "route_hold",
+            "glob": "**/modsearch/config",
+            "method": "POST"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config 挂起 → 改字段 → 第二次点保存",
+      "steps": [
+        {
+          "act": "route_hold",
+          "glob": "**/modsearch/config",
+          "method": "POST"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "保存中…|saving\\.\\.\\."
+        },
+        {
+          "act": "click",
+          "sel": "arrowUp",
+          "engine": "youcom"
+        },
+        {
+          "act": "expect_note_empty"
+        },
+        {
+          "act": "expect_post_count",
+          "n": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "保存中…|saving\\.\\.\\."
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet",
+        "postCount"
+      ],
+      "expect": {
+        "note": {
+          "empty": true
+        },
+        "saveBtn": {
+          "disabled": false
+        },
+        "postCount": 1
+      },
+      "net": {
+        "configPost": 1
+      },
+      "cleanup": [
+        {
+          "act": "release_pending"
+        },
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            921,
+            926
+          ],
+          [
+            1586,
+            1597
+          ],
+          [
+            1561,
+            1585
+          ]
+        ]
+      },
+      "lines": [
+        921,
+        922,
+        923,
+        924,
+        925,
+        926,
+        1590,
+        1591,
+        1592,
+        1565,
+        1581
+      ]
+    },
+    {
+      "id": "T3a1",
+      "trigger": "保存已成功（POST 200，note=已保存），但 readiness 尚未回填",
+      "pre": {
+        "transition": "T2",
+        "setup": [
+          {
+            "act": "route_fulfill",
+            "glob": "**/modsearch/config?doctor=1",
+            "status": 500,
+            "body": "{}"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config 200 → 随后 GET /api/modsearch/config?doctor=1 返回 500",
+      "steps": [
+        {
+          "act": "route_fulfill",
+          "glob": "**/modsearch/config?doctor=1",
+          "status": 500,
+          "body": "{}"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "已保存|saved"
+        },
+        {
+          "act": "expect_net",
+          "key": "doctorFail",
+          "min": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "已保存|saved"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "re": "已保存|saved"
+        },
+        "saveBtn": {
+          "disabled": false
+        },
+        "discardBtn": {
+          "disabled": false
+        },
+        "rowOrder": {
+          "equalsTo": "dragged"
+        }
+      },
+      "net": {
+        "configPost": 1,
+        "doctorFail": 1
+      },
+      "cleanup": [
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config?doctor=1"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1610,
+            1631
+          ],
+          [
+            764,
+            787
+          ],
+          [
+            897,
+            919
+          ]
+        ]
+      },
+      "lines": [
+        1610,
+        1617,
+        1625,
+        1626,
+        1627,
+        1629,
+        764,
+        776,
+        783,
+        898,
+        901
+      ]
+    },
+    {
+      "id": "T3a2",
+      "trigger": "readiness 回填完成（doctor 成功）后的稳定态",
+      "pre": {
+        "transition": "T3a1",
+        "setup": [
+          {
+            "act": "unroute",
+            "glob": "**/modsearch/config?doctor=1"
+          }
+        ]
+      },
+      "route": "GET /api/modsearch/config?doctor=1 200 → draftState 由 chainEngines(merged) 重建",
+      "steps": [
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config?doctor=1"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "已保存|saved"
+        },
+        {
+          "act": "wait_save_disabled"
+        },
+        {
+          "act": "assert_row_order_stable"
+        },
+        {
+          "act": "record_file_engines"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "已保存|saved"
+        },
+        {
+          "kind": "disabled",
+          "sel": "saveBtn"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "re": "已保存|saved"
+        },
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        },
+        "rowOrder": {
+          "equalsTo": "filePriorityAscending"
+        }
+      },
+      "net": {
+        "configPost": 1,
+        "doctor": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            764,
+            787
+          ],
+          [
+            466,
+            480
+          ],
+          [
+            897,
+            919
+          ]
+        ]
+      },
+      "lines": [
+        764,
+        776,
+        777,
+        783,
+        466,
+        470,
+        480,
+        898,
+        901,
+        1565,
+        1590
+      ],
+      "variants": {
+        "key": {
+          "steps": [
+            {
+              "act": "unroute",
+              "glob": "**/modsearch/config?doctor=1"
+            },
+            {
+              "act": "select_option",
+              "sel": "engineSelect",
+              "value": "exa"
+            },
+            {
+              "act": "wait_rows",
+              "sel": "row",
+              "min": 1
+            },
+            {
+              "act": "fill",
+              "sel": "apiKeyInput",
+              "value": "sop-fake-key-1"
+            },
+            {
+              "act": "click",
+              "sel": "saveBtn"
+            },
+            {
+              "act": "wait_note",
+              "re": "已保存|saved"
+            },
+            {
+              "act": "wait_save_disabled"
+            },
+            {
+              "act": "assert_row_order_stable"
+            },
+            {
+              "act": "record_file_engines"
+            }
+          ],
+          "expect": {
+            "note": {
+              "re": "已保存|saved"
+            },
+            "saveBtn": {
+              "disabled": true
+            },
+            "discardBtn": {
+              "disabled": true
+            },
+            "fileApiKey": {
+              "engine": "exa",
+              "value": "sop-fake-key-1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "T3b",
+      "trigger": "保存失败（文件不可写 ⇒ 400）",
+      "pre": {
+        "transition": "T2",
+        "setup": [
+          {
+            "act": "make_config_readonly"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config 400 {error}",
+      "steps": [
+        {
+          "act": "make_config_readonly"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
+        },
+        "saveBtn": {
+          "disabled": false
+        },
+        "discardBtn": {
+          "disabled": false
+        }
+      },
+      "net": {
+        "configPost": 1
+      },
+      "cleanup": [
+        {
+          "act": "restore_config_writable"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1626,
+            1631
+          ],
+          [
+            216,
+            222
+          ],
+          [
+            1565,
+            1581
+          ]
+        ]
+      },
+      "lines": [
+        1626,
+        1627,
+        1629,
+        1630,
+        1631,
+        216,
+        219,
+        221,
+        1565,
+        1581
+      ]
+    },
+    {
+      "id": "T4",
+      "trigger": "点击「放弃修改」",
+      "pre": {
+        "transition": "T1",
+        "setup": [
+          {
+            "act": "drag",
+            "from": "keenable",
+            "to": "youcom"
+          }
+        ]
+      },
+      "route": "无网络请求（draft 回到 summary 派生态）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "discardBtn"
+        },
+        {
+          "act": "expect_note_empty"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_empty"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "empty": true
+        },
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        },
+        "rowOrder": {
+          "equalsTo": "t0"
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1561,
+            1585
+          ],
+          [
+            237,
+            272
+          ]
+        ]
+      },
+      "lines": [
+        1561,
+        1565,
+        1571,
+        1581,
+        1584,
+        237,
+        267,
+        272
+      ]
+    },
+    {
+      "id": "T5",
+      "trigger": "编辑未保存时 F5 重载",
+      "pre": {
+        "transition": "T1",
+        "setup": [
+          {
+            "act": "drag",
+            "from": "keenable",
+            "to": "youcom"
+          }
+        ]
+      },
+      "route": "GET /api/modsearch/summary（重载后重新拉取）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "reload"
+        },
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        },
+        "orderAfterReload": {
+          "equalsTo": "t0"
+        }
+      },
+      "net": {
+        "summary": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            897,
+            919
+          ],
+          [
+            237,
+            272
+          ]
+        ]
+      },
+      "lines": [
+        898,
+        899,
+        900,
+        901,
+        267,
+        268,
+        269
+      ]
+    },
+    {
+      "id": "T6",
+      "trigger": "保存成功且 readiness 回填后 F5 重载",
+      "pre": {
+        "transition": "T3a2",
+        "setup": []
+      },
+      "route": "GET /api/modsearch/summary（重载后重新拉取）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "已保存|saved"
+        },
+        {
+          "act": "wait_save_disabled"
+        },
+        {
+          "act": "reload"
+        },
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "已保存|saved"
+        },
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "saveBtn": {
+          "disabled": true
+        },
+        "orderAfterReload": {
+          "equalsTo": "filePriorityAscending"
+        },
+        "filePriority": {
+          "contiguous": true,
+          "ascending": true
+        }
+      },
+      "net": {
+        "summary": 1,
+        "configPost": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/index.js",
+        "lines": [
+          [
+            981,
+            1002
+          ]
+        ]
+      },
+      "lines": [
+        981,
+        989,
+        1000,
+        1001,
+        1002
+      ]
+    },
+    {
+      "id": "T7",
+      "trigger": "未保存时改「首选引擎」下拉",
+      "pre": {
+        "transition": "T1",
+        "setup": [
+          {
+            "act": "drag",
+            "from": "keenable",
+            "to": "youcom"
+          }
+        ]
+      },
+      "route": "无网络请求（nextDraft 重置 order）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "select_option",
+          "sel": "engineSelect",
+          "value": "exa"
+        },
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "rowOrder": {
+          "equalsTo": "chainEngines"
+        },
+        "enabledSet": {
+          "containsAll": [
+            "exa"
+          ]
+        },
+        "saveBtn": {
+          "disabled": false
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            285,
+            291
+          ],
+          [
+            237,
+            272
+          ],
+          [
+            466,
+            480
+          ]
+        ]
+      },
+      "lines": [
+        285,
+        287,
+        288,
+        289,
+        290,
+        245,
+        267,
+        466,
+        470
+      ]
+    },
+    {
+      "id": "T8",
+      "trigger": "取消勾选当前首选引擎",
+      "pre": {
+        "transition": "T7",
+        "setup": [
+          {
+            "act": "select_option",
+            "sel": "engineSelect",
+            "value": "keenable"
+          }
+        ]
+      },
+      "route": "无网络请求（toggleEngine 清空 next.engine）",
+      "steps": [
+        {
+          "act": "select_option",
+          "sel": "engineSelect",
+          "value": "keenable"
+        },
+        {
+          "act": "click",
+          "sel": "failoverCheckbox",
+          "engine": "keenable"
+        },
+        {
+          "act": "expect_select_value",
+          "sel": "engineSelect",
+          "value": ""
+        },
+        {
+          "act": "expect_note_empty"
+        }
+      ],
+      "waits": [],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "saveBtn": {
+          "disabled": false
+        },
+        "enabledSet": {
+          "excludes": [
+            "keenable"
+          ]
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            303,
+            310
+          ],
+          [
+            285,
+            291
+          ]
+        ]
+      },
+      "lines": [
+        303,
+        304,
+        306,
+        307,
+        308,
+        309,
+        288,
+        289
+      ]
+    },
+    {
+      "id": "T9",
+      "trigger": "未保存时改「智谱通道」下拉",
+      "pre": {
+        "transition": "T1",
+        "setup": [
+          {
+            "act": "drag",
+            "from": "keenable",
+            "to": "youcom"
+          }
+        ]
+      },
+      "route": "无网络请求（draft.channel 改写后清 note）",
+      "steps": [
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "select_option",
+          "sel": "zhipuChannel",
+          "value": "coding"
+        },
+        {
+          "act": "expect_select_value",
+          "sel": "zhipuChannel",
+          "value": "auto"
+        },
+        {
+          "act": "expect_note_empty"
+        }
+      ],
+      "waits": [],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "empty": true
+        },
+        "saveBtn": {
+          "disabled": false
+        },
+        "fileChannel": {
+          "equals": "auto"
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1060,
+            1107
+          ],
+          [
+            921,
+            926
+          ]
+        ]
+      },
+      "lines": [
+        1063,
+        1065,
+        1066,
+        1068,
+        1069,
+        1070,
+        1071,
+        1072,
+        921,
+        922
+      ]
+    },
+    {
+      "id": "T10",
+      "trigger": "切换首选引擎后 key 输入框被清空",
+      "pre": {
+        "transition": "T0",
+        "setup": []
+      },
+      "route": "无网络请求（nextDraft 把 apiKey 置空）",
+      "steps": [
+        {
+          "act": "select_option",
+          "sel": "engineSelect",
+          "value": "exa"
+        },
+        {
+          "act": "expect_input_value",
+          "sel": "apiKeyInput",
+          "value": ""
+        }
+      ],
+      "waits": [],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "saveBtn": {
+          "disabled": false
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            237,
+            272
+          ],
+          [
+            945,
+            950
+          ],
+          [
+            1317,
+            1334
+          ]
+        ]
+      },
+      "lines": [
+        245,
+        246,
+        1317,
+        1318,
+        1319,
+        945,
+        948
+      ]
+    },
+    {
+      "id": "T11",
+      "trigger": "保存失败后再改任一字段",
+      "pre": {
+        "transition": "T3b",
+        "setup": [
+          {
+            "act": "make_config_readonly"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config 400 → 改字段（无网络）",
+      "steps": [
+        {
+          "act": "make_config_readonly"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
+        },
+        {
+          "act": "click",
+          "sel": "arrowUp",
+          "engine": "youcom"
+        },
+        {
+          "act": "expect_note_empty"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "note": {
+          "empty": true
+        },
+        "saveBtn": {
+          "disabled": false
+        }
+      },
+      "net": {
+        "configPost": 1
+      },
+      "cleanup": [
+        {
+          "act": "restore_config_writable"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            921,
+            926
+          ],
+          [
+            1626,
+            1631
+          ]
+        ]
+      },
+      "lines": [
+        921,
+        922,
+        923,
+        1629,
+        1630,
+        1631
+      ]
+    },
+    {
+      "id": "T12",
+      "trigger": "readiness 变化导致链上行集合变化",
+      "pre": {
+        "transition": "T0",
+        "setup": []
+      },
+      "route": "GET /api/modsearch/config?doctor=1（500 → 恢复 200）",
+      "steps": [
+        {
+          "act": "route_fulfill",
+          "glob": "**/modsearch/config?doctor=1",
+          "status": 500,
+          "body": "{}"
+        },
+        {
+          "act": "reload"
+        },
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        },
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config?doctor=1"
+        },
+        {
+          "act": "reload"
+        },
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "waits": [
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "rowOrder": {
+          "equalsTo": "filePriorityAscending"
+        },
+        "saveBtn": {
+          "disabled": true
+        }
+      },
+      "net": {
+        "doctorFail": 1,
+        "doctor": 1
+      },
+      "cleanup": [
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config?doctor=1"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            764,
+            787
+          ],
+          [
+            466,
+            480
+          ]
+        ]
+      },
+      "lines": [
+        764,
+        766,
+        767,
+        776,
+        777,
+        783,
+        466,
+        470,
+        476
+      ]
+    },
+    {
+      "id": "P0",
+      "trigger": "进入「立即测试」前的初态（按钮可点、灯为绿/红/灰）",
+      "pre": {
+        "transition": null,
+        "setup": []
+      },
+      "route": "无网络请求",
+      "steps": [
+        {
+          "act": "wait_rows",
+          "sel": "row",
+          "min": 1
+        },
+        {
+          "act": "read_lang"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "visible",
+          "sel": "row",
+          "min": 1
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet",
+        "probeText",
+        "probeDisabled",
+        "lights"
+      ],
+      "expect": {
+        "probeBtn": {
+          "text": {
+            "re": "立即测试|Test now"
+          },
+          "disabled": false
+        },
+        "lights": {
+          "colorsSubsetOf": [
+            "rgb(52, 168, 83)",
+            "rgb(234, 67, 53)",
+            "rgba(127, 127, 127, 0.45)"
+          ],
+          "statesSubsetOf": [
+            "green",
+            "red",
+            "grey"
+          ]
+        }
+      },
+      "net": {
+        "summary": 0,
+        "doctor": 0
+      },
+      "cleanup": [],
+      "shots": [
+        "pre"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1009,
+            1020
+          ],
+          [
+            1187,
+            1195
+          ],
+          [
+            1420,
+            1473
+          ]
+        ]
+      },
+      "lines": [
+        1009,
+        1010,
+        1014,
+        1016,
+        1018,
+        1020,
+        1187,
+        1189,
+        1190,
+        1193,
+        1420,
+        1424,
+        1468
+      ]
+    },
+    {
+      "id": "P1",
+      "trigger": "点击「立即测试」并确认（请求进行中）",
+      "pre": {
+        "transition": "P0",
+        "setup": []
+      },
+      "route": "POST /api/modsearch/probe（挂起）",
+      "steps": [
+        {
+          "act": "set_probe",
+          "mode": "abort"
+        },
+        {
+          "act": "click",
+          "sel": "probeBtn"
+        },
+        {
+          "act": "wait_probe_text",
+          "re": "测试中…|Probing\\.\\.\\."
+        }
+      ],
+      "waits": [
+        {
+          "kind": "probe_text",
+          "re": "测试中…|Probing\\.\\.\\."
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet",
+        "probeText",
+        "probeDisabled",
+        "lights"
+      ],
+      "expect": {
+        "probeBtn": {
+          "text": {
+            "re": "测试中…|Probing\\.\\.\\."
+          },
+          "disabled": true
+        },
+        "note": {
+          "equalsFrom": "before"
+        }
+      },
+      "net": {
+        "probe": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1420,
+            1473
+          ]
+        ]
+      },
+      "lines": [
+        1424,
+        1425,
+        1426,
+        1427,
+        1429,
+        1431,
+        1435,
+        1468
+      ]
+    },
+    {
+      "id": "P2a",
+      "trigger": "探针成功（engine 200 且 results[].ok=true）",
+      "pre": {
+        "transition": "P1",
+        "setup": [
+          {
+            "act": "set_probe",
+            "mode": "allow"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/probe 200",
+      "steps": [
+        {
+          "act": "set_probe",
+          "mode": "allow"
+        },
+        {
+          "act": "click",
+          "sel": "probeBtn"
+        },
+        {
+          "act": "wait_probe_text",
+          "re": "立即测试|Test now"
+        },
+        {
+          "act": "expect_probe_request",
+          "enginesSubsetOf": [
+            "keenable",
+            "youcom"
+          ]
+        }
+      ],
+      "waits": [
+        {
+          "kind": "probe_text",
+          "re": "立即测试|Test now"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet",
+        "probeText",
+        "probeDisabled",
+        "lights"
+      ],
+      "expect": {
+        "probeBtn": {
+          "text": {
+            "re": "立即测试|Test now"
+          },
+          "disabled": false
+        },
+        "lights": {
+          "firstIsGreen": true
+        },
+        "note": {
+          "equalsFrom": "before"
+        },
+        "requestBody": {
+          "enginesEqualsDomDerived": true,
+          "enginesSubsetOf": [
+            "keenable",
+            "youcom"
+          ]
+        }
+      },
+      "net": {
+        "probe": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1429,
+            1449
+          ],
+          [
+            1187,
+            1195
+          ]
+        ]
+      },
+      "lines": [
+        1429,
+        1430,
+        1431,
+        1436,
+        1444,
+        1445,
+        1446,
+        1447,
+        1448,
+        1449
+      ]
+    },
+    {
+      "id": "P2b",
+      "trigger": "探针失败（network error / ok=false / 非 2xx）",
+      "pre": {
+        "transition": "P1",
+        "setup": [
+          {
+            "act": "set_probe",
+            "mode": "abort"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/probe → route.abort()",
+      "steps": [
+        {
+          "act": "set_probe",
+          "mode": "abort"
+        },
+        {
+          "act": "click",
+          "sel": "probeBtn"
+        },
+        {
+          "act": "wait_probe_text",
+          "re": "立即测试|Test now"
+        }
+      ],
+      "waits": [
+        {
+          "kind": "probe_text",
+          "re": "立即测试|Test now"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet",
+        "probeText",
+        "probeDisabled",
+        "lights"
+      ],
+      "expect": {
+        "probeBtn": {
+          "text": {
+            "re": "立即测试|Test now"
+          },
+          "disabled": false
+        },
+        "note": {
+          "re": "Failed to fetch|NetworkError|Load failed|网络|保存失败|save failed"
+        }
+      },
+      "net": {
+        "probe": 1
+      },
+      "cleanup": [],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            1450,
+            1453
+          ],
+          [
+            216,
+            222
+          ]
+        ]
+      },
+      "lines": [
+        1450,
+        1451,
+        1452,
+        1453,
+        216,
+        219,
+        221
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "UI-18a",
+      "title": "探针失败路径：按钮恢复可点、错误提示可见",
+      "role": "adversary",
+      "transitions": [
+        "P0",
+        "P2b"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "探针请求未进入 abort 分支"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-18b",
+      "title": "探针成功路径：灯转绿/红、按钮恢复可点、请求体可核",
+      "role": "adversary",
+      "transitions": [
+        "P0",
+        "P1",
+        "P2a"
+      ],
+      "probe": "allow",
+      "cost": {
+        "engine": 2
+      },
+      "blockedIf": [
+        "探针请求体为空",
+        "被探引擎不在免费池（keenable/youcom）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-13a",
+      "title": "只读对照：卡片链序 == 席位 config 初始 priority 升序（UI-1 之前）",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T12"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "链序与席位 config 初始 priority 升序不一致（只读对照）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-1",
+      "title": "保存链序改动：保存中 → 已保存 → readiness 回填 → 重载后仍是新序",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T2",
+        "T3a1",
+        "T3a2",
+        "T6"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "链上 ready 且文件有条目的引擎少于 2 行（拖拽无对象）",
+        "U2：五段拖拽事件计数任一为 0"
+      ],
+      "cleanup": [
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config?doctor=1"
+        }
+      ]
+    },
+    {
+      "id": "UI-13b",
+      "title": "pinned 对照：链序 == 文件 priority 升序（UI-1 之后）",
+      "role": "executor",
+      "transitions": [
+        "T3a2",
+        "T12"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "席位无 pinned 引擎",
+        "链序与文件 priority 升序不一致（跨层对照另记契约冲突）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-15",
+      "title": "▲▼ 改序 → 保存 → 重载后仍是新序",
+      "role": "executor",
+      "transitions": [
+        "T1",
+        "T3a2",
+        "T6"
+      ],
+      "variant": "arrow",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "▲▼ 按钮不可点击（引擎已在首位）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-2",
+      "title": "放弃修改：dirty 态回到干净态",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T4"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "链上可拖拽行少于 2 行"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-3",
+      "title": "勾选并行/故障转移并保存：文件落盘",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T3a2"
+      ],
+      "variant": "checkbox",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "链上没有可勾选的行"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-4",
+      "title": "智谱通道下拉：保存后通道生效",
+      "role": "adversary",
+      "transitions": [
+        "T0",
+        "T1",
+        "T9",
+        "T3a2"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "zhipu 行未渲染（席位无 zhipu key ⇒ zhipu 不 ready，client.js:1060 只对 zhipu 渲染 select）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-6",
+      "title": "保存失败提示：文件不可写时错误可见且按钮恢复可点",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T2",
+        "T3b",
+        "T11",
+        "T3a2"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "seat 配置路径不可写（权限改写失败）"
+      ],
+      "cleanup": [
+        {
+          "act": "restore_config_writable"
+        }
+      ]
+    },
+    {
+      "id": "UI-8",
+      "title": "F5 重载：未保存丢弃 / 已保存保留",
+      "role": "executor",
+      "transitions": [
+        "T5",
+        "T6"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "重载后行集合两次采样不一致"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-9",
+      "title": "键盘可达性：▲▼ 可聚焦、aria-label 唯一、Enter 可改序",
+      "role": "executor",
+      "transitions": [
+        "T1"
+      ],
+      "variant": "keyboard",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "▲▼ 按钮不可聚焦"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-10",
+      "title": "窄视口 800px：链仍单列，保存/放弃按钮不被遮挡",
+      "role": "executor",
+      "transitions": [
+        "T0"
+      ],
+      "variant": "narrow",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "视口宽度设置失败"
+      ],
+      "cleanup": [
+        {
+          "act": "set_viewport",
+          "width": 1440,
+          "height": 900
+        }
+      ]
+    },
+    {
+      "id": "UI-11",
+      "title": "首选引擎切换：order 重置、key 框清空",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T7",
+        "T10",
+        "T3a2"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "exa 不在首选引擎下拉里"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-12",
+      "title": "控制台零错误：console error 0 / pageerror 0",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T4"
+      ],
+      "variant": "console",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [],
+      "cleanup": []
+    },
+    {
+      "id": "UI-17",
+      "title": "未配置密钥徽标：行内可见且与 keyed 状态一致",
+      "role": "executor",
+      "transitions": [
+        "T0"
+      ],
+      "variant": "badge",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [],
+      "cleanup": []
+    },
+    {
+      "id": "UI-5",
+      "title": "填 API 密钥并保存：文件落盘（不打印明文）",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T3a2"
+      ],
+      "variant": "key",
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "exa 不在首选引擎下拉里（preferable 只含链上引擎）",
+        "keySource != file（env 优先，index.js:878-881）"
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "UI-7",
+      "title": "保存进行中改字段：按钮复活与二次提交",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T2",
+        "T2prime"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "POST route 挂起后放行失败"
+      ],
+      "cleanup": [
+        {
+          "act": "release_pending"
+        },
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config"
+        }
+      ]
+    },
+    {
+      "id": "UI-16",
+      "title": "取消勾选当前首选引擎 ⇒ 首选下拉变空",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T8",
+        "T3a2"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "keenable 不在首选引擎下拉里"
+      ],
+      "cleanup": []
+    }
+  ]
+}

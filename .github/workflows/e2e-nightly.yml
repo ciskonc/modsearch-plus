@@ -1,0 +1,71 @@
+# e2e-nightly — the zero-cost CLI half of the e2e SOP, every night, on both
+# desktop platforms the CLI ships on. It proves "yesterday's main can still do
+# these things" (R4★ R7★ R10★ R11 R12 R13 + the one key-less eval). It does NOT
+# replace the pre-release local run, which proves "today's tarball can".
+#
+# Everything that decides pass/fail lives in scripts/e2e-nightly.mjs; this file
+# only builds and runs it. The script isolates MODSEARCH_HOME/HOME/USERPROFILE
+# and strips every engine key variable, so a runner that carries one cannot
+# turn a "no key" case into a paid call. Network cases that cannot be reached
+# from the runner are reported "unverified" (exit 0) — only a real "fail" is red.
+#
+# Scheduled workflows on a fork: GitHub keeps the schedule active as long as
+# the workflow file exists and Actions is enabled; if a run has not appeared
+# for >48h, trigger it manually once and check the Actions page.
+name: e2e-nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *' # 03:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly
+  cancel-in-progress: true
+
+jobs:
+  cli-e2e:
+    name: nightly CLI e2e (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the CLI the nightly run tests
+        run: pnpm build
+
+      - name: Self-check (the checker must be able to fail)
+        run: node scripts/e2e-nightly.mjs --self-check
+
+      - name: Nightly CLI e2e (zero cost; emits CI-0 JSON)
+        run: node scripts/e2e-nightly.mjs --out nightly.json
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-nightly-${{ matrix.os }}
+          path: |
+            nightly.json
+            evals/results/
+          retention-days: 14
+          if-no-files-found: error

@@ -1,0 +1,11 @@
+{
+  "name": "diverged",
+  "expect": "diverged",
+  "behind": 5,
+  "ahead": 2,
+  "upstreamNpm": "5.12.1",
+  "mergedFrom": [],
+  "mergedFromEvidence": null,
+  "newTags": ["v5.12.0", "v5.12.1"],
+  "note": "上游领先 5 个提交、本地也领先 2 个提交，双方分叉。分类器必须判为 diverged。"
+}

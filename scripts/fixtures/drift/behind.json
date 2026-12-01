@@ -1,0 +1,11 @@
+{
+  "name": "behind",
+  "expect": "behind",
+  "behind": 5,
+  "ahead": 0,
+  "upstreamNpm": "5.12.0",
+  "mergedFrom": [],
+  "mergedFromEvidence": null,
+  "newTags": ["v5.12.0"],
+  "note": "上游领先 5 个提交、本地无领先提交。分类器必须判为 behind（落后但未分叉）。"
+}

@@ -1,9 +1,11 @@
 ---
-summary: 'Git Commit Conventions: Conventional Commits format, atomic commits, HEREDOC usage'
+summary: 'Git Commit Conventions: Conventional Commits format, atomic commits, HEREDOC usage, and which CI/SOP checks run when'
 read_when:
   - Preparing to commit code
   - Writing a commit message
-  - Need to understand commit conventions
+  - Needing to understand commit conventions
+  - Deciding whether a change needs the local e2e run or only CI
+  - Preparing or tagging a release
 ---
 
 # Git Commit Conventions
@@ -68,6 +70,20 @@ Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
 EOF
 )"
 ```
+
+## Which checks run when
+
+The e2e SOP splits its checks between CI (mechanical, every time) and the local pre-release run (needs a browser, two isolated seats and a human release decision). Pushing to `main` is not a release; tagging is.
+
+| You are… | Run | CI proves |
+|---|---|---|
+| committing to `main` | `pnpm typecheck && pnpm test` (and `pnpm sop:gates --base <previous tag>` when `package.json` or `CHANGELOG.md` changed) | lint + test matrix on 3 platforms × Node 22/24, `sop-gates`, `pack-verify` (`ci.yml`, 9 green checks) |
+| changing a `src/providers/*fetch*`, `src/router.ts`, `src/network.ts`, `evals/run.mjs` | `node scripts/e2e-nightly.mjs` locally (zero cost, ~1 min) | nothing on push — the nightly run picks it up at 03:00 UTC; read its artifact, do not wait for it |
+| preparing a release | the SOP's L-level local run: isolated dsh instances, the 18-card interaction checks, the adversarial pass, `node scripts/release-verify.mjs <version>` afterwards | nothing until the tag exists |
+| tagging `vX.Y.Z` | `pnpm release patch` (local gates, then the tag) | `release.yml`: pack → verify → publish the verified tarball with provenance → release notes from `CHANGELOG.md`; a local `npm publish` is the fallback only when the workflow cannot publish, and then `release-verify.mjs` must still be run by hand |
+| merging upstream | `node scripts/upstream-drift.mjs` after `git fetch upstream` | `upstream-drift.yml` opens one `drift` issue per week at most while behind; it never merges |
+
+A workflow that reports `unverified` did not prove anything: the item is not a pass, it is "could not be checked from here" (no network, no label, no run). Fix the cause or check it by the local route before treating the commit as covered.
 
 ## Notes
 

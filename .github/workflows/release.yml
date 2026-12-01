@@ -1,20 +1,33 @@
 name: release
 
 # Publishes to npm and creates the GitHub release when a version tag is pushed
-# (e.g. v3.4.0). Verifies first, then publishes with provenance. This is the
-# single publisher: `pnpm release` only prepares and pushes the tag, it does not
-# publish, so there is no second process racing this one.
+# (e.g. v5.11.5). Two jobs, modelled on the DSH upstream `release-publish.yml`:
+#
+#   pack    — typecheck → test → build → `npm pack` → verify the tarball
+#             (manifest ⊇ required files, then install it into a throwaway
+#             directory and run its own CLI). Uploads the verified tarball.
+#   publish — downloads THAT tarball and publishes its bytes. Never rebuilds
+#             here, so what ships is exactly what was checked. Waits for the
+#             `npm-publish` environment approval first.
+#
+# This is the single publisher: `pnpm release` only prepares the commit and
+# pushes the tag, it does not publish, so no second process races this one.
 #
 # PREREQUISITE (cannot be done from this repo): npm-side trusted publishing must
 # be enabled once, by hand, before this workflow can publish without a token.
-# On npmjs.com, open the @ciskonc/modsearch package settings and add a Trusted
-# Publisher pointing at this repository and this workflow file (.github/workflows/
-# release.yml). With that in place, the id-token permission below lets npm mint a
-# short-lived OIDC credential, so no NPM_TOKEN secret is needed and --provenance
-# attaches a verifiable build attestation.
+# On npmjs.com, open the `modsearch-plus` package settings → Trusted publishing
+# → GitHub Actions, and fill in exactly three fields:
+#   Organization or user   : ciskonc
+#   Repository             : modsearch-plus
+#   Workflow filename      : release.yml        (file name only, no path)
+#   Environment name       : npm-publish        (must match the job below)
+# With that in place, the id-token permission lets npm mint a short-lived OIDC
+# credential, so no NPM_TOKEN secret is needed and the provenance attestation
+# is produced automatically. Needs npm ≥ 11.5.1 (pinned below) and Node ≥ 22.14.
 #
-# If you have not set up trusted publishing yet, add an NPM_TOKEN secret and set
-# `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}` on the publish step instead.
+# If trusted publishing is not set up, the publish step fails closed (404 on
+# the registry PUT with no credential). The fallback is a local publish of the
+# pack job's artifact: `npm publish ./<downloaded>.tgz --provenance --access public`.
 
 on:
   push:
@@ -22,41 +35,85 @@ on:
       - 'v*'
 
 permissions:
-  contents: write # required to create the GitHub release
-  id-token: write # required for npm provenance / trusted publishing
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  publish:
+  pack:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
           cache: pnpm
-      # OIDC trusted publishing needs npm 11.5.1+, newer than what Node 22
-      # ships with. pnpm publish cannot do the OIDC token exchange at all: the
-      # 4.1.0 first attempt signed provenance fine and then got a masked 404 on
-      # the registry PUT because the request carried no credential.
-      - run: npm install -g npm@11
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-      # Idempotent: a manual publish (e.g. during a registry or Actions
-      # incident) must not turn this run red when the tag arrives later.
-      - name: Publish to npm (skipped when the version is already live)
+      - name: Pack manifest check (CI-0 JSON)
+        run: node scripts/pack-manifest-check.mjs --out pack-manifest.json
+      - name: npm pack
+        run: npm pack
+      - name: Packed install check (CI-0 JSON)
+        run: node scripts/verify-packed-install.mjs --tarball "$(ls modsearch-plus-*.tgz | head -1)" --out packed-install.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-tarball
+          path: |
+            modsearch-plus-*.tgz
+            pack-manifest.json
+            packed-install.json
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    # Human gate: npm's OIDC trust does not include the git ref, so this approval
+    # is the only barrier against a forged tag. Required reviewer is set on the
+    # environment; "Prevent self-review" must be OFF for a single-maintainer repo.
+    environment: npm-publish
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm provenance / trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      # OIDC trusted publishing needs npm 11.5.1+; Node 22 ships an older npm.
+      # Pinned on purpose: npm 12 changes the `npm pack --json` top-level shape.
+      - run: npm install -g npm@11.5.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-tarball
+          path: dist-tarball
+      # `npm publish` does not expand globs (a literal *.tgz fails with ENOENT),
+      # and a tarball path must keep the ./ prefix to be read as a file.
+      - name: Publish the verified tarball (skipped when the version is already live)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           PKG="$(node -p "require('./package.json').name")"
+          TGZ="$(ls dist-tarball/*.tgz | head -1)"
+          test -n "$TGZ" || { echo "no tarball in dist-tarball/"; exit 1; }
           if npm view "$PKG@$VERSION" version >/dev/null 2>&1; then
             echo "$PKG@$VERSION is already on the registry; skipping publish."
           else
-            npm publish --provenance --access public
+            npm publish "./$TGZ" --provenance --access public
           fi
       - name: Build release notes from CHANGELOG
         run: >
@@ -65,6 +122,7 @@ jobs:
           import { changelogSection } from './scripts/changelog.mjs';
           const version = process.env.GITHUB_REF_NAME.replace(/^v/, '');
           const notes = changelogSection(readFileSync('CHANGELOG.md', 'utf-8'), version) ?? '';
+          if (notes.trim().length < 20) { console.error('CHANGELOG section for ' + version + ' is too short to publish as release notes'); process.exit(1); }
           writeFileSync('RELEASE_NOTES.md', notes);
           "
       - name: Create GitHub release

@@ -1,15 +1,29 @@
 name: ci
 
+# Four local gates run here instead of on an agent's judgment (e2e SOP v3.2 §9.2 W1):
+#   lint / test (P0-1) → gates (P0-2 diff base, P0-4 sop-files completeness, P0-9 encoding,
+#   P0-10 filename guard) → pack-verify (P6-5b: the tarball that ships is the one that was checked).
+# The Windows leg stays: r2 F-2-13 / F-2-27 were Windows-only bugs.
+
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -29,6 +43,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -40,3 +56,63 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  # Mechanical SOP gates. `github.event.before` is the previous pushed head on a
+  # push to main (all zeros on a force push — the script's fallback chain then
+  # reports `unverified` instead of guessing). Pull requests use the PR base.
+  # `unverified` does not fail this job while a version section is still being
+  # written; `pnpm sop:gates --strict` is what the release check runs.
+  gates:
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: SOP gates (CI-0 JSON)
+        run: node scripts/sop-gates.mjs --base "$BASE_SHA" --out sop-gates.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sop-gates
+          path: sop-gates.json
+          retention-days: 7
+          if-no-files-found: error
+
+  # Pack what was just built, check the manifest against the required file set,
+  # then install that tarball into a throwaway directory and run its own CLI.
+  # The tarball is uploaded so release.yml can publish the bytes that were checked.
+  pack-verify:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Pack manifest check (CI-0 JSON)
+        run: node scripts/pack-manifest-check.mjs --out pack-manifest.json
+      - name: npm pack
+        run: npm pack
+      - name: Packed install check (CI-0 JSON)
+        run: node scripts/verify-packed-install.mjs --tarball "$(ls modsearch-plus-*.tgz | head -1)" --out packed-install.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modsearch-tarball
+          path: |
+            modsearch-plus-*.tgz
+            pack-manifest.json
+            packed-install.json
+          retention-days: 7
+          if-no-files-found: error

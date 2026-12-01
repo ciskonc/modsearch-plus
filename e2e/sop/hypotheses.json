@@ -1,0 +1,33 @@
+{
+  "version": "5.11.4",
+  "hypotheses": [
+    {
+      "id": "H-5.11.4-01",
+      "changelogLine": 5,
+      "files": ["src/search.ts", "src/dshPlugin.test.ts"],
+      "assertion": "社交引擎的探测走 --source x、web 引擎走 --source web：只有当引擎没有 social 角色时才把 x 计划降级为 web 并标记 degraded，其它引擎保留请求的 source。",
+      "evidence": { "file": "src/search.ts", "lines": "794-800" }
+    },
+    {
+      "id": "H-5.11.4-02",
+      "changelogLine": 6,
+      "files": ["src/search.ts", "src/search.test.ts"],
+      "assertion": "并行运行按 250 ms 步长错峰启动引擎（上限 2 s），不再同一 tick 齐发，因此不会自造 429 并发尖峰。",
+      "evidence": { "file": "src/search.ts", "lines": "298-309" }
+    },
+    {
+      "id": "H-5.11.4-03",
+      "changelogLine": 7,
+      "files": ["src/cooldown.ts", "src/search.ts"],
+      "assertion": "瞬时限流（per-second rate limit）只退避 2 s 重试一次；配额类拒绝（额度用尽）不重试，交由 cooldown 层冷却。",
+      "evidence": { "file": "src/cooldown.ts", "lines": "293-320" }
+    },
+    {
+      "id": "H-5.11.4-04",
+      "changelogLine": 8,
+      "files": ["dsh/index.js"],
+      "assertion": "web_search_pro 的工具描述只保留“何时用”的部分，引擎名册与返回形状改由 engines 参数自身的描述承担，描述不再重复两遍。",
+      "evidence": { "file": "dsh/index.js", "lines": "330-351" }
+    }
+  ]
+}

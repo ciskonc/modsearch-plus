@@ -1,0 +1,59 @@
+# upstream-drift — once a week, is this fork still close to liustack/modsearch?
+#
+# scripts/upstream-drift.mjs first proves its classifier on three fixtures
+# (--self-check, "a broken checker is loud rather than silently in-sync"), then
+# fetches the upstream remote, counts behind/ahead, reads the upstream npm
+# latest, and parses the CHANGELOG for the last merged upstream version.
+#
+# behind > 0 opens ONE issue labelled `drift` on this fork (an existing open
+# drift issue is reused, not duplicated). The label must already exist — the
+# script never writes repository settings; a missing label is a failure, not a
+# silent skip. This file only sets the stage (full history, upstream remote).
+#
+# Behind is reported, never merged: merging upstream is a reviewed decision.
+name: upstream-drift
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # 03:00 UTC every Monday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: upstream drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # behind/ahead counts need real history, not a shallow graft
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Add the upstream remote
+        run: git remote add upstream https://github.com/liustack/modsearch.git
+
+      - name: Self-check on fixtures, then the real drift report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/upstream-drift.mjs --self-check && node scripts/upstream-drift.mjs --out drift.json
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upstream-drift
+          path: drift.json
+          retention-days: 30
+          if-no-files-found: warn

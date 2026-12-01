@@ -1,0 +1,11 @@
+{
+  "name": "in-sync",
+  "expect": "in-sync",
+  "behind": 0,
+  "ahead": 3,
+  "upstreamNpm": "5.11.4",
+  "mergedFrom": ["5.10.13", "5.10.14"],
+  "mergedFromEvidence": "CHANGELOG.md:44 `- Upstream 5.10.13 and 5.10.14 are merged in. ...`",
+  "newTags": [],
+  "note": "上游与本地同步：无落后提交，本地有 3 个领先提交。分类器必须判为 in-sync。"
+}

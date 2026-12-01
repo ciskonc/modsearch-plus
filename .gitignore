@@ -48,3 +48,5 @@ test-output
 
 docs/marketing/
 docs/marketing2/
+# e2e SOP evidence (local runs; CI uploads as artifacts)
+e2e/results/
