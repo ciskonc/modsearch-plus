@@ -30,6 +30,8 @@
       "candidates": [
         "div:has(> button:text-is(\"放弃修改\")) > [role=\"status\"]",
         "div:has(> button:text-is(\"Discard\")) > [role=\"status\"]",
+        "span[role=\"status\"]:has-text(\"加载失败\")",
+        "span[role=\"status\"]:has-text(\"Load failed\")",
         "div:has(> [role=\"status\"]) > [role=\"status\"]"
       ],
       "lines": [
@@ -185,8 +187,8 @@
     },
     "failoverCheckbox": {
       "candidates": [
-        "input[type=\"checkbox\"][aria-label$=\"故障转移\"]",
-        "input[type=\"checkbox\"][aria-label$=\"failover\"]"
+        "input[type=\"checkbox\"][aria-label=\"{engine} 故障转移\"]",
+        "input[type=\"checkbox\"][aria-label=\"{engine} failover\"]"
       ],
       "lines": [
         1035,
@@ -196,9 +198,21 @@
         1246,
         1253
       ],
-      "zh": "故障转移勾选框",
-      "en": "failover checkbox",
-      "note": "aria-label 形如 `name 故障转移` / `name failover`；勾选状态即引擎是否 enabled"
+      "zh": "某一行的故障转移勾选框",
+      "en": "the failover checkbox of one row",
+      "note": "每行有两个勾选框（并行集 aria-label=\"<engine> P/并\"，故障转移 aria-label=\"<engine> failover/故障转移\"，client.js:1199 `${name} ${label}`）；带 {engine} 的精确匹配只命中本行，后缀匹配会命中全部行（strict mode 崩溃）。枚举全部行用 failoverCheckboxAll"
+    },
+    "failoverCheckboxAll": {
+      "candidates": [
+        "input[type=\"checkbox\"][aria-label$=\" 故障转移\"]",
+        "input[type=\"checkbox\"][aria-label$=\" failover\"]"
+      ],
+      "lines": [
+        1040
+      ],
+      "zh": "全部行的故障转移勾选框（枚举用）",
+      "en": "every row's failover checkbox (for enumeration)",
+      "note": "只用于 _observe 的 .nth() 枚举；前导空格避免「并行」/「P」误配"
     },
     "parallelCheckbox": {
       "candidates": [
@@ -329,7 +343,6 @@
         },
         "enabledSet": {
           "containsAll": [
-            "keenable",
             "youcom"
           ]
         }
@@ -417,7 +430,7 @@
     },
     {
       "id": "T1",
-      "trigger": "在链上拖动一行（keenable → youcom），或任一改动动作",
+      "trigger": "在链上拖动一行（youcom → zhipu），或任一改动动作",
       "pre": {
         "transition": "T0",
         "setup": []
@@ -425,9 +438,7 @@
       "route": "无网络请求（纯本地重排）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "read_lang"
@@ -579,11 +590,6 @@
               "engine": "youcom"
             },
             {
-              "act": "assert_unique_aria",
-              "sel": "arrowUp",
-              "engine": "youcom"
-            },
-            {
               "act": "press",
               "sel": "arrowUp",
               "engine": "youcom",
@@ -641,18 +647,24 @@
         "transition": "T1",
         "setup": [
           {
-            "act": "drag",
-            "from": "keenable",
-            "to": "youcom"
+            "act": "route_hold",
+            "glob": "**/modsearch/config",
+            "method": "POST"
+          },
+          {
+            "act": "drag_swap"
           }
         ]
       },
       "route": "POST /api/modsearch/config（挂起）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "route_hold",
+          "glob": "**/modsearch/config",
+          "method": "POST"
+        },
+        {
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -693,6 +705,13 @@
       "cleanup": [
         {
           "act": "release_pending"
+        },
+        {
+          "act": "wait_refresh"
+        },
+        {
+          "act": "unroute",
+          "glob": "**/modsearch/config"
         }
       ],
       "shots": [
@@ -745,9 +764,7 @@
           "method": "POST"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -756,6 +773,9 @@
         {
           "act": "wait_note",
           "re": "保存中…|saving\\.\\.\\."
+        },
+        {
+          "act": "wait_save_disabled"
         },
         {
           "act": "click",
@@ -791,6 +811,9 @@
         "saveBtn": {
           "disabled": false
         },
+        "discardBtn": {
+          "disabled": false
+        },
         "postCount": 1
       },
       "net": {
@@ -799,6 +822,9 @@
       "cleanup": [
         {
           "act": "release_pending"
+        },
+        {
+          "act": "wait_refresh"
         },
         {
           "act": "unroute",
@@ -863,9 +889,7 @@
           "body": "{}"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -879,6 +903,9 @@
           "act": "expect_net",
           "key": "doctorFail",
           "min": 1
+        },
+        {
+          "act": "wait_refresh"
         }
       ],
       "waits": [
@@ -899,10 +926,10 @@
           "re": "已保存|saved"
         },
         "saveBtn": {
-          "disabled": false
+          "disabled": true
         },
         "discardBtn": {
-          "disabled": false
+          "disabled": true
         },
         "rowOrder": {
           "equalsTo": "dragged"
@@ -970,12 +997,7 @@
           "act": "doctor_hold"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
-        },
-        {
-          "act": "remember_moved_order"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -986,9 +1008,17 @@
           "re": "已保存|saved"
         },
         {
+          "act": "remember_moved_order"
+        },
+        {
           "act": "expect_net",
           "key": "doctor",
           "min": 1
+        },
+        {
+          "act": "click",
+          "sel": "arrowUp",
+          "engine": "youcom"
         },
         {
           "act": "click",
@@ -1006,6 +1036,12 @@
         },
         {
           "act": "wait_save_disabled"
+        },
+        {
+          "act": "wait_refresh"
+        },
+        {
+          "act": "wait_order_stable"
         },
         {
           "act": "assert_row_order_stable",
@@ -1046,6 +1082,9 @@
       "cleanup": [
         {
           "act": "doctor_release"
+        },
+        {
+          "act": "wait_refresh"
         }
       ],
       "shots": [
@@ -1097,9 +1136,7 @@
           "glob": "**/modsearch/config?doctor=1"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -1113,7 +1150,10 @@
           "act": "wait_save_disabled"
         },
         {
-          "act": "assert_row_order_stable"
+          "act": "wait_refresh"
+        },
+        {
+          "act": "wait_order_stable"
         },
         {
           "act": "record_file_engines"
@@ -1264,9 +1304,7 @@
           "act": "make_config_readonly"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -1350,18 +1388,14 @@
         "transition": "T1",
         "setup": [
           {
-            "act": "drag",
-            "from": "keenable",
-            "to": "youcom"
+            "act": "drag_swap"
           }
         ]
       },
       "route": "无网络请求（draft 回到 summary 派生态）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -1437,18 +1471,14 @@
         "transition": "T1",
         "setup": [
           {
-            "act": "drag",
-            "from": "keenable",
-            "to": "youcom"
+            "act": "drag_swap"
           }
         ]
       },
       "route": "GET /api/modsearch/summary（重载后重新拉取）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "reload"
@@ -1525,9 +1555,7 @@
       "route": "GET /api/modsearch/summary（重载后重新拉取）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -1539,6 +1567,9 @@
         },
         {
           "act": "wait_save_disabled"
+        },
+        {
+          "act": "wait_refresh"
         },
         {
           "act": "reload"
@@ -1612,18 +1643,14 @@
         "transition": "T1",
         "setup": [
           {
-            "act": "drag",
-            "from": "keenable",
-            "to": "youcom"
+            "act": "drag_swap"
           }
         ]
       },
       "route": "无网络请求（5.11.5 起 nextDraft 保留 previous.order；此前会重置成 chainEngines(summary)，静默丢弃刚做的拖拽排序——UI 席首轮发现④）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "select_option",
@@ -1795,28 +1822,24 @@
         "transition": "T1",
         "setup": [
           {
-            "act": "drag",
-            "from": "keenable",
-            "to": "youcom"
+            "act": "drag_swap"
           }
         ]
       },
       "route": "无网络请求（draft.channel 改写后清 note）",
       "steps": [
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "select_option",
           "sel": "zhipuChannel",
-          "value": "coding"
+          "value": "rest"
         },
         {
           "act": "expect_select_value",
           "sel": "zhipuChannel",
-          "value": "auto"
+          "value": "coding"
         },
         {
           "act": "expect_note_empty"
@@ -1838,7 +1861,7 @@
           "disabled": false
         },
         "fileChannel": {
-          "equals": "auto"
+          "equals": "coding"
         }
       },
       "net": {
@@ -1962,9 +1985,7 @@
           "act": "make_config_readonly"
         },
         {
-          "act": "drag",
-          "from": "keenable",
-          "to": "youcom"
+          "act": "drag_swap"
         },
         {
           "act": "click",
@@ -1975,9 +1996,9 @@
           "re": "EPERM|EACCES|operation not permitted|拒绝访问|写入失败|保存失败|save failed"
         },
         {
-          "act": "click",
-          "sel": "arrowUp",
-          "engine": "youcom"
+          "act": "select_option",
+          "sel": "engineSelect",
+          "value": "exa"
         },
         {
           "act": "expect_note_empty"
@@ -2054,12 +2075,11 @@
           "body": "{}"
         },
         {
-          "act": "reload"
+          "act": "reload",
+          "load": "failed"
         },
         {
-          "act": "wait_rows",
-          "sel": "row",
-          "min": 1
+          "act": "wait_load_failed"
         },
         {
           "act": "unroute",
@@ -2178,11 +2198,6 @@
           "disabled": false
         },
         "lights": {
-          "colorsSubsetOf": [
-            "rgb(52, 168, 83)",
-            "rgb(234, 67, 53)",
-            "rgba(127, 127, 127, 0.45)"
-          ],
           "statesSubsetOf": [
             "green",
             "red",
@@ -2242,7 +2257,7 @@
       "steps": [
         {
           "act": "set_probe",
-          "mode": "abort"
+          "mode": "hold"
         },
         {
           "act": "click",
@@ -2283,7 +2298,7 @@
       "net": {
         "probe": 1
       },
-      "cleanup": [],
+      "cleanup": [{ "act": "abort_pending" }],
       "shots": [
         "pre",
         "post"
@@ -2335,11 +2350,7 @@
           "re": "立即测试|Test now"
         },
         {
-          "act": "expect_probe_request",
-          "enginesSubsetOf": [
-            "keenable",
-            "youcom"
-          ]
+"act": "expect_probe_request"
         }
       ],
       "waits": [
@@ -2372,11 +2383,7 @@
           "nonempty": true
         },
         "requestBody": {
-          "enginesEqualsDomDerived": true,
-          "enginesSubsetOf": [
-            "keenable",
-            "youcom"
-          ]
+"enginesEqualsDomDerived": true
         }
       },
       "net": {

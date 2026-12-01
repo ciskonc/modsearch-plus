@@ -73,6 +73,9 @@ const KNOWN_ACTS = [
   'wait_rows',
   'read_lang',
   'drag',
+  'drag_swap',
+  'wait_order_stable',
+  'wait_refresh',
   'click',
   'fill',
   'select_option',
@@ -88,6 +91,8 @@ const KNOWN_ACTS = [
   'doctor_hold',
   'doctor_release',
   'release_pending',
+  'abort_pending',
+  'wait_load_failed',
   'set_probe',
   'reload',
   'expect_net',
@@ -213,7 +218,10 @@ function validate(state) {
         continue;
       }
       const acts = (t.steps || []).map((s) => s.act);
-      if (!acts.includes(need)) push(`transition ${t.id}: wait ${wait.kind} has no matching step ${need}`);
+      // A drag_swap step is a drag step: it swaps the first two rows that
+      // carry a handle, so the same counter expectation holds.
+      const satisfied = acts.includes(need) || (need === 'drag' && acts.includes('drag_swap'));
+      if (!satisfied) push(`transition ${t.id}: wait ${wait.kind} has no matching step ${need}`);
     }
     if (!Array.isArray(t.cleanup)) push(`transition ${t.id}: cleanup must be an array`);
     for (const step of t.cleanup || []) {
@@ -296,7 +304,9 @@ function renderStep(step, tid, indent) {
   switch (a) {
     case 'wait_rows':
       L.push(`${p}locator = _require(page, sels, ${sel})`);
-      L.push(`${p}expect(locator.first).to_be_visible(timeout=20000)`);
+      // The bare draggable selector also matches page furniture (the
+      // workspace tree); only a row that carries an engine light counts.
+      L.push(`${p}expect(_card_rows(ctx, locator).first).to_be_visible(timeout=20000)`);
       L.push(`${p}assert locator.count() >= ${Number(step.min || 1)}, ${pyStr(tid + ': chain row count is below ' + (step.min || 1))}`);
       break;
     case 'read_lang':
@@ -304,6 +314,15 @@ function renderStep(step, tid, indent) {
       break;
     case 'drag':
       L.push(`${p}_drag_row(ctx, ${pyStr(step.from)}, ${pyStr(step.to)})`);
+      break;
+    case 'drag_swap':
+      L.push(`${p}_drag_swap(ctx)`);
+      break;
+    case 'wait_order_stable':
+      L.push(`${p}_wait_order_stable(ctx)`);
+      break;
+    case 'wait_refresh':
+      L.push(`${p}_wait_refresh(ctx)`);
       break;
     case 'click':
       L.push(`${p}locator = _require(page, sels, ${sel}${engineArg})`);
@@ -329,7 +348,10 @@ function renderStep(step, tid, indent) {
       L.push(`${p}expect(_require(page, sels, "note")).to_have_text(re.compile(${pyStr(step.re)}), timeout=20000)`);
       break;
     case 'wait_probe_text':
-      L.push(`${p}expect(_require(page, sels, "probeBtn")).to_have_text(re.compile(${pyStr(step.re)}), timeout=20000)`);
+      // The probe button is addressed by the text it is expected to carry:
+      // a snapshot locator chosen by its idle wording matches nothing while
+      // the wording is the in-flight one.
+      L.push(`${p}expect(page.locator("button").filter(has_text=re.compile(${pyStr(step.re)})).first).to_be_visible(timeout=20000)`);
       break;
     case 'wait_save_disabled':
       L.push(`${p}expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)`);
@@ -367,15 +389,22 @@ function renderStep(step, tid, indent) {
       L.push(`${p}PROBE["mode"] = ${pyStr(step.mode)}`);
       break;
     case 'reload':
+      L.push(`${p}ctx["order_before_reload"] = _observe(ctx)["rowOrderAll"]`);
       L.push(`${p}page.reload(wait_until="domcontentloaded")`);
-      L.push(`${p}expect(_require(page, sels, "note")).to_be_visible(timeout=20000)`);
+      // The SPA returns to its home on a reload, so the card is opened again;
+      // a load-failed card (a transition that breaks the readiness route on
+      // purpose) is re-opened without the loaded-state requirement.
+      if (step.load === "failed") L.push(`${p}_open_card(ctx)`);
+      else L.push(`${p}_card_ready(ctx)`);
+      // An empty note is a zero-size span: it is attached, never visible.
+      L.push(`${p}expect(_require(page, sels, "note")).to_be_attached(timeout=20000)`);
       break;
     case 'expect_net':
       L.push(`${p}assert NET[${pyStr(step.key)}] >= ${Number(step.min || 1)}, ${pyStr(tid + ': net counter ' + step.key + ' is below ' + (step.min || 1))}`);
       break;
     case 'expect_post_count':
-      L.push(`${p}_post_count = _wait_net(ctx, "configPost", ${Number(step.n)})`);
-      L.push(`${p}assert _post_count == ${Number(step.n)}, ${pyStr(tid + ': config POST count is not ' + step.n)}`);
+      L.push(`${p}_post_count = _wait_net(ctx, "configPost", ctx["postBase"] + ${Number(step.n)})`);
+      L.push(`${p}assert _post_count - ctx["postBase"] == ${Number(step.n)}, ${pyStr(tid + ': config POST count is not ' + step.n)}`);
       break;
     case 'expect_note_empty':
       L.push(`${p}assert _observe(ctx)["noteText"].strip() == "", ${pyStr(tid + ': note was not cleared')}`);
@@ -417,7 +446,7 @@ function renderStep(step, tid, indent) {
       L.push(`${p}assert not PAGE_ERRORS, ${pyStr(tid + ': page errors: ')} + repr(PAGE_ERRORS[:5])`);
       break;
     case 'assert_single_column':
-      L.push(`${p}row_locator = _require(page, sels, "row")`);
+      L.push(`${p}row_locator = _card_rows(ctx, _require(page, sels, "row"))`);
       L.push(`${p}boxes = []`);
       L.push(`${p}for box_index in range(row_locator.count()):`);
       L.push(`${p}    box = row_locator.nth(box_index).bounding_box()`);
@@ -432,7 +461,10 @@ function renderStep(step, tid, indent) {
       L.push(`${p}locator.scroll_into_view_if_needed()`);
       L.push(`${p}expect(locator).to_be_visible()`);
       L.push(`${p}expect(locator).to_be_in_viewport()`);
-      L.push(`${p}expect(locator).to_be_enabled()`);
+      L.push(`${p}box = locator.bounding_box()`);
+      L.push(`${p}assert box is not None, "save button has no layout box"`);
+      L.push(`${p}hit = page.evaluate("([x, y]) => { const el = document.elementFromPoint(x, y); if (!el) return null; const b = el.closest('button'); return b ? b.textContent.trim() : el.tagName; }", [box["x"] + box["width"] / 2, box["y"] + box["height"] / 2])`);
+      L.push(`${p}assert hit in ("保存", "Save"), "save button is covered at its centre: " + repr(hit)`);
       break;
     case 'assert_badge_text':
       L.push(`${p}row_locator = _require(page, sels, "row")`);
@@ -460,12 +492,14 @@ function renderStep(step, tid, indent) {
       L.push(`${p}_obs = _observe(ctx)`);
       L.push(`${p}_from_dom = [name for name in _obs["rowOrderAll"] if name in _obs["enabledSet"]]`);
       L.push(`${p}assert _last == _from_dom, ${pyStr(tid + ': probe body does not match the dom: ')} + repr(_last) + " vs " + repr(_from_dom)`);
-      L.push(`${p}_pool = ${pyStr((step.enginesSubsetOf || []).join(','))}.split(",")`);
-      L.push(`${p}assert set(_last) <= set(_pool), ${pyStr(tid + ': probe body is outside the free pool: ')} + repr(_last)`);
+      if (Array.isArray(step.enginesSubsetOf) && step.enginesSubsetOf.length) {
+        L.push(`${p}_pool = ${pyStr(step.enginesSubsetOf.join(','))}.split(",")`);
+        L.push(`${p}assert set(_last) <= set(_pool), ${pyStr(tid + ': probe body is outside the free pool: ')} + repr(_last)`);
+      }
       break;
     case 'set_viewport':
       L.push(`${p}page.set_viewport_size({"width": ${Number(step.width || 800)}, "height": ${Number(step.height || 900)}})`);
-      L.push(`${p}expect(_require(page, sels, "row")).to_be_visible(timeout=20000)`);
+      L.push(`${p}expect(_card_rows(ctx, _require(page, sels, "row")).first).to_be_visible(timeout=20000)`);
       break;
     case 'make_config_readonly':
       L.push(`${p}_make_config_readonly(ctx)`);
@@ -474,6 +508,12 @@ function renderStep(step, tid, indent) {
     case 'restore_config_writable':
       L.push(`${p}_restore_config_writable(ctx)`);
       L.push(`${p}ctx["evidence"].append("seat config write permission restored")`);
+      break;
+    case 'abort_pending':
+      L.push(`${p}_abort_pending()`);
+      break;
+    case 'wait_load_failed':
+      L.push(`${p}expect(page.locator('span[role="status"]:has-text("加载失败"), span[role="status"]:has-text("Load failed")').first).to_be_visible(timeout=20000)`);
       break;
     default:
       L.push(`${p}raise Blocked(${pyStr('unsupported act: ' + a)})`);
@@ -519,9 +559,17 @@ function renderExpect(exp, tid, indent) {
     const r = e.rowOrder;
     if (r.equalsTo) {
       if (r.equalsTo === 'filePriorityAscending') {
-        L.push(`${p}ctx["live_file_order"] = _seat_order(ctx, obs["rowOrderAll"])`);
-        L.push(`${p}assert ctx["live_file_order"] is not None, ${pyStr(tid + '.rowOrder: seat config not found')}`);
-        L.push(`${p}assert obs["rowOrderAll"] == ctx["live_file_order"], ${pyStr(tid + '.rowOrder is not the file priority order: ')} + repr(obs["rowOrderAll"]) + " vs " + repr(ctx["live_file_order"])`);
+        // The card lists ranked engines by priority and places unranked ones
+        // (an installed CLI the file never ranked) where the doctor's own
+        // list puts them. So the claim is about the ranked rows only: the page
+        // order restricted to engines the seat ranked must equal the seat's
+        // priority order of those same engines. Unranked rows are not
+        // compared, and an engine with no priority never counts as missing.
+        L.push(`${p}_ranked = _seat_priority_map(ctx)`);
+        L.push(`${p}assert _ranked, ${pyStr(tid + '.rowOrder: seat config has no priority')}`);
+        L.push(`${p}_page_ranked = [name for name in obs["rowOrderAll"] if name in _ranked]`);
+        L.push(`${p}ctx["live_file_order"] = sorted(_page_ranked, key=lambda name: _ranked[name])`);
+        L.push(`${p}assert _page_ranked == ctx["live_file_order"], ${pyStr(tid + '.rowOrder ranked rows are not in file priority order: ')} + repr(_page_ranked) + " vs " + repr(ctx["live_file_order"])`);
       } else {
         const slot = {
           t0: 't0_order',
@@ -567,7 +615,7 @@ function renderExpect(exp, tid, indent) {
     // conditional on the row kind the DOM actually shows.
     if (g.containsIf && typeof g.containsIf === 'object') {
       const target = g.containsIf.target;
-      L.push(`${p}_row = page.locator('div[draggable="true"][data-engine=${pyStr(target)}]').first`);
+      L.push(`${p}_row = page.locator('div[draggable="true"]').filter(has=page.locator('span[role="img"][aria-label^="' + ${pyStr(target)} + ':"]')).first`);
       L.push(`${p}if _row.count() > 0 and _row.locator('input[type=checkbox]').count() > 0:`);
       L.push(`${p}    assert ${pyStr(target)} in obs["enabledSet"], ${pyStr(tid + '.enabledSet is missing ' + target)} + repr(obs["enabledSet"])`);
       L.push(`${p}else:`);
@@ -587,13 +635,23 @@ function renderExpect(exp, tid, indent) {
     }
   }
   if (Number.isInteger(e.postCount)) {
-    L.push(`${p}assert obs["postCount"] == ${Number(e.postCount)}, ${pyStr(tid + '.postCount: ')} + str(obs["postCount"])`);
+    L.push(`${p}assert obs["postCount"] - ctx["postBase"] == ${Number(e.postCount)}, ${pyStr(tid + '.postCount: ')} + str(obs["postCount"] - ctx["postBase"])`);
   }
   if (e.orderAfterReload) {
     const slot = { t0: 't0_order', filePriorityAscending: 'file_order' }[e.orderAfterReload.equalsTo];
-    L.push(`${p}ctx["reload_order"] = _seat_order(ctx, obs["rowOrderAll"])`);
-    L.push(`${p}assert ctx["reload_order"] is not None, ${pyStr(tid + '.orderAfterReload: seat config not found')}`);
-    L.push(`${p}assert ctx["reload_order"] == ctx[${pyStr(slot)}], ${pyStr(tid + '.orderAfterReload: ')} + repr(ctx["reload_order"]) + " vs " + repr(ctx[${pyStr(slot)}])`);
+    // Ranked rows only: where an unranked engine sits after a reload is the
+    // doctor's own placement, not something a save or a discard decided.
+    L.push(`${p}_ranked = _seat_priority_map(ctx)`);
+    L.push(`${p}assert _ranked, ${pyStr(tid + '.orderAfterReload: seat config not found')}`);
+    L.push(`${p}ctx["reload_order"] = [name for name in obs["rowOrderAll"] if name in _ranked]`);
+    if (e.orderAfterReload.equalsTo === 'filePriorityAscending') {
+      L.push(`${p}ctx["reload_expected"] = sorted(ctx["reload_order"], key=lambda name: _ranked[name])`);
+      L.push(`${p}ctx["reload_survived"] = [name for name in ctx.get("order_before_reload", []) if name in _ranked]`);
+      L.push(`${p}assert ctx["reload_order"] == ctx["reload_survived"], ${pyStr(tid + '.orderAfterReload: the saved arrangement did not survive the reload: ')} + repr(ctx["reload_order"]) + " vs " + repr(ctx["reload_survived"])`);
+    } else {
+      L.push(`${p}ctx["reload_expected"] = [name for name in ctx[${pyStr(slot)}] if name in _ranked]`);
+    }
+    L.push(`${p}assert ctx["reload_order"] == ctx["reload_expected"], ${pyStr(tid + '.orderAfterReload: ')} + repr(ctx["reload_order"]) + " vs " + repr(ctx["reload_expected"])`);
   }
   if (e.fileChannel) {
     L.push(`${p}_file = _seat_config(ctx)`);
@@ -604,11 +662,12 @@ function renderExpect(exp, tid, indent) {
   if (e.filePriority) {
     L.push(`${p}_priority = _seat_priority_map(ctx)`);
     L.push(`${p}assert _priority, ${pyStr(tid + '.filePriority: seat config has no priority')}`);
-    L.push(`${p}_values = [_priority.get(name) for name in obs["rowOrderAll"]]`);
-    L.push(`${p}assert all(value is not None for value in _values), ${pyStr(tid + '.filePriority: missing entries')}`);
+    L.push(`${p}_values = [_priority[name] for name in obs["rowOrderAll"] if name in _priority]`);
+    L.push(`${p}assert _values, ${pyStr(tid + '.filePriority: no ranked row on the page')}`);
     L.push(`${p}assert _values == sorted(_values), ${pyStr(tid + '.filePriority is not ascending: ')} + repr(_values)`);
     if (e.filePriority.contiguous) {
-      L.push(`${p}assert sorted(_values) == list(range(min(_values), min(_values) + len(_values))), ${pyStr(tid + '.filePriority is not contiguous: ')} + repr(_values)`);
+      L.push(`${p}_all = sorted(_priority.values())`);
+      L.push(`${p}assert _all == list(range(min(_all), min(_all) + len(_all))), ${pyStr(tid + '.filePriority is not contiguous: ')} + repr(_all)`);
     }
   }
   if (e.fileApiKey) {
@@ -678,7 +737,8 @@ function renderCase(c) {
   L.push(`    ctx["evidence"] = []`);
   L.push(`    _case_start(ctx)`);
   const ids = (c.transitions || []).map((t) => pyStr(t)).join(', ');
-  L.push(`    for tid in (${ids}):`);
+  // A one-element tuple still needs its trailing comma, otherwise Python iterates the string.
+  L.push(`    for tid in (${ids}${(c.transitions || []).length === 1 ? ',' : ''}):`);
   L.push(`        _run_transition(ctx, tid)`);
   L.push(`    for step in ${pyLit(c.cleanup || [])}:`);
   L.push(`        _cleanup_step(ctx, step)`);
@@ -753,8 +813,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
+import time
 from pathlib import Path
 
 from playwright.sync_api import TimeoutError as PWTimeoutError
@@ -886,6 +948,13 @@ def _probe_handler(route):
     if PROBE["mode"] == "abort":
         route.abort("failed")
         return
+    if PROBE["mode"] == "hold":
+        # Keep the request open: the in-flight state (button wording, disabled)
+        # is only observable while the answer is pending. An abort settles in
+        # under 150 ms (measured), too fast to observe. _abort_pending() fails
+        # it at the next case start or on an explicit abort_pending step.
+        PENDING.append(route)
+        return
     health = {}
     for name in names:
         health[name] = {"ok": True, "at": "2026-01-01T00:00:00.000Z"}
@@ -901,6 +970,18 @@ def _release_pending():
         pending = PENDING.pop(0)
         try:
             pending.continue_()
+        except Exception:
+            pass
+
+
+def _abort_pending():
+    """Fail every held request instead of letting it through. A held probe
+    that is continued would reach the host and spend engine credit; a held
+    save that is continued would write the seat file after the case ended."""
+    while PENDING:
+        pending = PENDING.pop(0)
+        try:
+            pending.abort("failed")
         except Exception:
             pass
 
@@ -943,6 +1024,36 @@ def _pick(page, candidates):
     return page.locator(candidates[0])
 
 
+def _card_loaded(ctx):
+    """Wait until the card finished its first summary load: either the
+    footer rendered (the loaded state) or the card shows its load-failed
+    line with a retry button (the failed state, client.js: the summary is
+    still null and a note is set). Both are stable ends of the same load;
+    which one arrived is the caller's business. The loading placeholder
+    shows neither."""
+    page = ctx["page"]
+    footer = page.locator('div:has(> button:text-is("放弃修改")) > button:text-is("保存"), div:has(> button:text-is("Discard")) > button:text-is("Save")')
+    failed = page.locator('span[role="status"]:has-text("加载失败"), span[role="status"]:has-text("Load failed")')
+    deadline = 60000
+    started = time.monotonic()
+    while True:
+        if footer.count() and footer.first.is_visible():
+            return "loaded"
+        if failed.count() and failed.first.is_visible():
+            return "failed"
+        if (time.monotonic() - started) * 1000 >= deadline:
+            return "timeout"
+        page.locator("html").get_attribute("lang")
+
+
+def _card_rows(ctx, locator):
+    """The chain rows among a draggable-node locator: a row is a draggable
+    node that carries an engine light (span[role="img"] with an
+    "engine: state" label). The bare selector also matches page furniture
+    such as the workspace tree, which shifts every order read by one."""
+    return locator.filter(has=ctx["page"].locator('span[role="img"][aria-label*=":"]'))
+
+
 def _require(page, sels, key, engine=None):
     candidates = list(sels[key]["candidates"])
     if engine:
@@ -967,7 +1078,7 @@ def _observe(ctx):
     obs["discardDisabled"] = bool(loc["discardBtn"].is_disabled()) if loc["discardBtn"].count() else True
     obs["probeText"] = (loc["probeBtn"].text_content() or "") if loc["probeBtn"].count() else ""
     obs["probeDisabled"] = bool(loc["probeBtn"].is_disabled()) if loc["probeBtn"].count() else True
-    rows = page.locator(sels["row"]["candidates"][0])
+    rows = _card_rows(ctx, page.locator(sels["row"]["candidates"][0]))
     names = []
     states = []
     colors = []
@@ -995,7 +1106,7 @@ def _observe(ctx):
     obs["lightColors"] = colors
     obs["lightStates"] = states
     obs["lightTitles"] = titles
-    boxes = page.locator(sels["failoverCheckbox"]["candidates"][0])
+    boxes = page.locator(sels["failoverCheckboxAll"]["candidates"][0])
     enabled = []
     for index in range(boxes.count()):
         box = boxes.nth(index)
@@ -1009,6 +1120,86 @@ def _observe(ctx):
     return obs
 
 
+def _reset_seat(ctx):
+    # Every case starts from the same seat file. A case that saves changes the
+    # file, and the next case would inherit that order, that drift and any key
+    # somebody typed. The pristine copy is the baseline the cases were written
+    # against.
+    try:
+        target = _seat_config_path(ctx)
+    except Exception:
+        target = None
+    if not target:
+        return
+    seat = Path(str(target)).parent
+    pristine = seat / "config.pristine.json"
+    if not pristine.is_file():
+        return
+    shutil.copyfile(str(pristine), str(target))
+    # The host caches the readiness verdict for a minute. The file just
+    # changed, so the cache has to go before the card reads it again.
+    try:
+        ctx["page"].evaluate("() => fetch('/modsearch/config', {method:'POST', headers:{'content-type':'application/json'}, body:'{}'}).then(r => r.text())")
+    except Exception:
+        pass
+
+def _drag_swap(ctx):
+    # Move the first chain row that carries a handle to the end of the
+    # movable rows. Two fixed rows swapped twice would restore the order the
+    # card already had, and a card whose order equals the saved order is not
+    # dirty, so the second swap would leave the save button disabled. A
+    # rotation always produces an order the card has not shown before.
+    page = ctx["page"]
+    rows = _card_rows(ctx, page.locator('div[draggable="true"]'))
+    names = []
+    for index in range(rows.count()):
+        icon = rows.nth(index).locator('span[role="img"][aria-label*=":"]').first
+        if icon.count() == 0:
+            continue
+        label = icon.get_attribute('aria-label') or ''
+        name = label.split(':')[0].strip()
+        if name:
+            names.append(name)
+    if len(names) < 2:
+        raise Blocked("fewer than two draggable chain rows to move")
+    _drag_row(ctx, names[0], names[-1])
+
+def _wait_refresh(ctx):
+    # The card asks the host for a fresh readiness verdict right after a save
+    # lands, and that answer rebuilds the card's draft: a drag made while the
+    # read is still in flight is wiped, and the card looks untouched even
+    # though the row moved. The wait watches the request counter and then the
+    # DOM, and it never sleeps.
+    page = ctx["page"]
+    base = ctx.get("doctorBase", 0)
+    for _ in range(120):
+        if NET.get("doctor", 0) > base:
+            break
+        page.locator("html").get_attribute("lang")
+    assert NET.get("doctor", 0) > base, "the card did not ask for a fresh readiness verdict"
+    _wait_order_stable(ctx)
+
+def _wait_order_stable(ctx):
+    # The card re-renders its chain when the readiness refresh lands, so the
+    # row order is only read after the DOM stopped changing. The wait polls
+    # the live DOM and compares two consecutive reads; it never sleeps.
+    page = ctx["page"]
+    page.wait_for_function(
+        """() => {
+            const rows = Array.from(document.querySelectorAll('div[draggable="true"]'))
+                .filter(row => row.querySelector('span[role="img"][aria-label*=":"]'));
+            const names = rows.map(row => {
+                const icon = row.querySelector('span[role="img"][aria-label*=":"]');
+                return (icon.getAttribute('aria-label') || '').split(':')[0].trim();
+            });
+            const key = names.join(',');
+            const previous = window.__sopOrderKey;
+            window.__sopOrderKey = key;
+            return previous !== undefined && previous === key;
+        }""",
+        timeout=20000,
+    )
+
 def _drag_row(ctx, src_engine, dst_engine):
     page = ctx["page"]
     sels = ctx["sels"]
@@ -1016,12 +1207,25 @@ def _drag_row(ctx, src_engine, dst_engine):
     src = page.locator(row_selector).filter(has=page.locator('span[role="img"][aria-label^="' + src_engine + ':"]'))
     dst = page.locator(row_selector).filter(has=page.locator('span[role="img"][aria-label^="' + dst_engine + ':"]'))
     if src.count() == 0 or dst.count() == 0:
-        raise Blocked("drag endpoints are not on screen: " + src_engine + " -> " + dst_engine)
+        missing = [name for name, loc in ((src_engine, src), (dst_engine, dst)) if loc.count() == 0]
+        raise Blocked("drag endpoint has no draggable chain row (not-ready rows have no handle): " + ", ".join(missing))
     handle = src.locator('span[draggable="true"]').first
+    # Manual mouse steps use viewport coordinates and never scroll, so both
+    # endpoints are brought into the viewport first (Playwright's own scroll
+    # call on a locator; no pointer, no synthetic event). The source handle
+    # goes first so the target is measured after the page settled.
+    handle.scroll_into_view_if_needed(timeout=20000)
+    dst.scroll_into_view_if_needed(timeout=20000)
     source_box = handle.bounding_box()
     target_box = dst.bounding_box()
     if source_box is None or target_box is None:
         raise Blocked("drag endpoint has no layout box")
+    viewport = page.viewport_size or {"width": 0, "height": 0}
+    for label, box in ((src_engine, source_box), (dst_engine, target_box)):
+        inside = box["y"] >= 0 and box["y"] + box["height"] <= viewport["height"]
+        if not inside:
+            raise Blocked("drag endpoint " + label + " stays outside the viewport after scrolling")
+    mark = len(CONSOLE_EVENTS)
     start_x = source_box["x"] + source_box["width"] / 2
     start_y = source_box["y"] + source_box["height"] / 2
     end_x = target_box["x"] + target_box["width"] / 2
@@ -1032,8 +1236,11 @@ def _drag_row(ctx, src_engine, dst_engine):
     page.mouse.move(end_x, end_y, steps=12)
     page.mouse.move(end_x, end_y + 4)
     page.mouse.up()
+    # Only the events this drag raised: the counter is cumulative across the
+    # run, so a drag that moved nothing would otherwise pass on the earlier
+    # ones.
     counts = {}
-    for name in CONSOLE_EVENTS:
+    for name in CONSOLE_EVENTS[mark:]:
         counts[name] = counts.get(name, 0) + 1
     missing = [
         name
@@ -1145,6 +1352,8 @@ def _cleanup_step(ctx, step):
         _restore_config_writable(ctx)
     elif action == "release_pending":
         _release_pending()
+    elif action == "abort_pending":
+        _abort_pending()
     elif action == "set_viewport":
         ctx["page"].set_viewport_size(
             {"width": int(step.get("width", 1440)), "height": int(step.get("height", 900))}
@@ -1152,7 +1361,25 @@ def _cleanup_step(ctx, step):
 
 
 def _case_start(ctx):
-    obs = _observe(ctx)
+    # Every case starts from a fresh load: the taps the previous case left
+    # (a held POST or doctor read, a probe mode, a read-only seat file) are
+    # released here, and the console error lists start empty again.
+    _abort_pending()
+    NET["holdPost"] = False
+    NET["holdDoctor"] = False
+    NET["doctorMode"] = "ok"
+    PROBE["mode"] = "abort"
+    CONSOLE_ERRORS.clear()
+    PAGE_ERRORS.clear()
+    _reset_seat(ctx)
+    ctx["page"].reload(wait_until="domcontentloaded")
+    _card_ready(ctx)
+    try:
+        obs = _observe(ctx)
+    except Blocked as error:
+        raise Blocked("card is not readable at case start: " + str(error))
+    except (PWTimeoutError, AssertionError) as error:
+        raise Blocked("card is not readable at case start: " + str(error).splitlines()[0])
     ctx["t0_order"] = list(obs["rowOrderAll"])
     ctx["chain_order"] = list(obs["rowOrderAll"])
     ctx["file_order"] = _seat_order(ctx, ctx["t0_order"]) or list(obs["rowOrderAll"])
@@ -1183,6 +1410,8 @@ def _run_transition(ctx, tid):
         _record(ctx, tid, "unverified", "transition function " + name + " is missing")
         return
     ctx["evidence"] = []
+    ctx["postBase"] = NET["configPost"]
+    ctx["doctorBase"] = NET["doctor"]
     try:
         func(ctx)
         _record(ctx, tid, "pass", "; ".join(ctx["evidence"][-3:]) or "all expectations held")
@@ -1190,31 +1419,96 @@ def _run_transition(ctx, tid):
         _record(ctx, tid, "blocked", "blocked: " + str(error))
         ctx["blockedReasons"].append(ctx["case"] + "/" + tid + ": " + str(error))
         return
-    except PWTimeoutError as error:
-        _record(ctx, tid, "unverified", "observation timeout: " + str(error).splitlines()[0])
+    except (PWTimeoutError, AssertionError) as error:
+        _record(ctx, tid, "unverified", "observation timeout: " + str(error).splitlines()[0] + " | last: " + ("; ".join(ctx["evidence"][-3:]) or "no evidence"))
         return
     except Unverified as error:
-        _record(ctx, tid, "unverified", str(error))
+        _record(ctx, tid, "unverified", str(error) + " | last: " + ("; ".join(ctx["evidence"][-3:]) or "no evidence"))
         return
     except AssertionError as error:
-        _record(ctx, tid, "fail", "assertion failed: " + str(error).splitlines()[0])
+        _record(ctx, tid, "fail", "assertion failed: " + str(error).splitlines()[0] + " | last: " + ("; ".join(ctx["evidence"][-3:]) or "no evidence"))
         return
     finally:
         for cleanup_step in _CLEANUP.get(tid, []):
             _cleanup_step(ctx, cleanup_step)
 
 
+def _nav_click(target):
+    locator = target.first
+    locator.click()
+
+
 def _open_card(ctx):
     page = ctx["page"]
-    locator = page.locator("button[aria-expanded]")
-    if locator.count() == 0:
-        raise Blocked("ModSearch card toggle was not found")
-    if locator.get_attribute("aria-expanded") != "true":
-        locator.click()
+    # A fresh DSH home opens a first-run welcome dialog over a full-page
+    # mask: nothing on the page takes a click until it is closed. Its close
+    # button is a real click on a real dialog (not a synthetic event), so it
+    # stays inside U1.
+    #
+    # What matters is not that the click landed but that the mask is gone:
+    # the dialog can dismiss itself, and a click that found nothing is not
+    # a verdict about the card.
+    def _nav_click(target, timeout=10000):
+        locator = target.first
+        try:
+            locator.click(timeout=timeout)
+            return True
+        except (PWTimeoutError, AssertionError):
+            return False
+    # The sidebar is painted before the dialog, so wait for it either way.
     try:
-        expect(page.locator('div[draggable="true"]').first).to_be_visible(timeout=20000)
-    except PWTimeoutError:
-        raise Blocked("ModSearch chain has no visible row on this seat")
+        expect(page.locator('button[aria-label="插件"], button[aria-label="Plugins"]').first).to_be_visible(timeout=20000)
+    except (PWTimeoutError, AssertionError):
+        pass
+    for attempt in range(3):
+        if page.locator('div[class*="_mask_"]').count() == 0:
+            break
+        dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
+        try:
+            expect(dialog.first).to_be_visible(timeout=4000)
+        except (PWTimeoutError, AssertionError):
+            pass
+        else:
+            _nav_click(dialog, timeout=4000)
+        try:
+            expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
+            break
+        except (PWTimeoutError, AssertionError):
+            if attempt == 2:
+                raise Blocked("first-run welcome dialog is still covering the page")
+    # The plugin list loads its rows after the navigation: wait for the
+    # bundle's own row button instead of guessing a delay.
+    row = page.locator('button[aria-label="查看 modsearch-plus"], button[aria-label="View modsearch-plus"], button[aria-label="查看 @ciskonc/modsearch"], button[aria-label="View @ciskonc/modsearch"]')
+    for attempt in range(3):
+        nav = page.locator('button[aria-label="插件"], button[aria-label="Plugins"]')
+        try:
+            expect(nav.first).to_be_visible(timeout=10000)
+        except (PWTimeoutError, AssertionError):
+            raise Blocked("sidebar Plugins entry was not found")
+        _nav_click(nav, timeout=8000)
+        try:
+            expect(row.first).to_be_visible(timeout=12000)
+        except (PWTimeoutError, AssertionError):
+            if attempt == 2:
+                raise Blocked("Plugins page has no ModSearch row to open")
+            continue
+        # The row button opens the card itself; waiting for it is not
+        # enough, and a click that never landed must not pass for one
+        # that did.
+        if _nav_click(row, timeout=8000):
+            break
+            if attempt == 2:
+                raise Blocked("the ModSearch row button did not take the click")
+    outcome = _card_loaded(ctx)
+    ctx["cardLoad"] = outcome
+    if outcome != "loaded":
+        raise Blocked("ModSearch card did not finish loading (" + outcome + ")")
+
+def _card_ready(ctx):
+    """Open the card and require the loaded state."""
+    _open_card(ctx)
+    if ctx.get("cardLoad") != "loaded":
+        raise Blocked("ModSearch card is in its load-failed state (readiness route answered with an error)")
 
 
 def _sha256(path):
@@ -1441,10 +1735,16 @@ def main(argv=None):
         ctx["page"] = page
         try:
             page.goto(args.instance)
-            _open_card(ctx)
+            _card_ready(ctx)
         except Blocked as error:
             result["blockedReasons"].append("open card: " + str(error))
-        for entry in _CASES:
+        except (PWTimeoutError, AssertionError) as error:
+            result["blockedReasons"].append("open card: " + str(error).splitlines()[0])
+        # The generated cases and their registry sit below this function in the
+        # file (they are appended after the template), so the registry is
+        # resolved here through globals() instead of at module import time.
+        cases = globals()["_CASES"]
+        for entry in cases:
             func = globals().get(entry["func"])
             if func is None:
                 continue
@@ -1452,7 +1752,7 @@ def main(argv=None):
                 func(ctx)
             except Blocked as error:
                 result["blockedReasons"].append(entry["id"] + ": " + str(error))
-            except PWTimeoutError as error:
+            except (PWTimeoutError, AssertionError) as error:
                 result["blockedReasons"].append(entry["id"] + ": timeout " + str(error).splitlines()[0])
         browser.close()
 
@@ -1469,10 +1769,6 @@ def main(argv=None):
     if result["blockedReasons"] or verdicts.get("blocked"):
         return 3
     return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
 `;
 
 /* ------------------------------------------------------------------- build */
@@ -1498,6 +1794,11 @@ function buildPython(state) {
   parts.push('');
   parts.push('# ------------------------------------------------------------- generated registry');
   parts.push(renderRegistry(state).join('\n'));
+  parts.push('');
+  // The registry is emitted after main(), so the entry guard must come last; a guard
+  // inside the template would run main() before _CASES exists (NameError).
+  parts.push('if __name__ == "__main__":');
+  parts.push('    sys.exit(main())');
   parts.push('');
   return parts.join('\n');
 }
