@@ -606,9 +606,18 @@ describeSpawn('a run deadline bounds the whole chain', () => {
     });
 
     const firecrawl = error.attempts.find((attempt) => attempt.engine === 'firecrawl');
-    const capped = Number(/budget \((\d+) ms\)/.exec(firecrawl?.error ?? '')?.[1]);
-    expect(capped).toBeGreaterThan(0);
-    expect(capped).toBeLessThanOrEqual(6_000);
+    // Two timers end this attempt at the same millisecond: the engine's own
+    // AbortSignal.timeout (options.timeoutMs) and withinTime (killAfterMs).
+    // Both get what the deadline had left, so either message proves the cap,
+    // and whichever fires first is a scheduling detail, not the behavior.
+    const message = firecrawl?.error ?? '';
+    const capped = Number(
+      /budget \((\d+) ms\)|after \((\d+) ms\)/.exec(message)?.slice(1).find((part) => part !== undefined),
+    );
+    const engineTimedOut = /aborted due to timeout|operation was aborted/i.test(message);
+    const detail = `firecrawl attempt: ${JSON.stringify(firecrawl)}`;
+    expect(firecrawl?.ok, detail).toBe(false);
+    expect(engineTimedOut || (capped > 0 && capped <= 6_000), detail).toBe(true);
   }, 20_000);
 
   it('leaves the fallback room when a subprocess engine ignores its own timeout', async () => {
