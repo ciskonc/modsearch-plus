@@ -202,11 +202,13 @@ describe('search flags', () => {
     // and an envelope for the other. The error text still leads on stderr and
     // the exit code stays 1.
     const { SourceRunError } = await vi.importActual<typeof import('./search.ts')>('./search.ts');
-    const failure = new SourceRunError('Every engine for the web source failed.\n  - tavily: 401', [
-      { engine: 'tavily', ok: false, error: '401', durationSeconds: 0.2 },
-    ]);
+    const failure = new SourceRunError(
+      'Every engine for the x source failed.\n  - grok-cli: not installed',
+      [{ engine: 'grok-cli', ok: false, error: 'not installed', durationSeconds: 0.2 }],
+      'x',
+    );
     const { stdout, stderr, loading } = await runCli(
-      ['-q', 'anything'],
+      ['-q', 'anything', '--source', 'x'],
       Promise.resolve(),
       async () => {
         throw failure;
@@ -217,21 +219,49 @@ describe('search flags', () => {
     const envelope = JSON.parse(out) as {
       mode: string;
       query: string;
+      meta: { durationSeconds: number };
       results: Array<{ source: string; status: string; engine: string | null; warnings: string[] }>;
     };
     expect(envelope.mode).toBe('search');
     expect(envelope.query).toBe('anything');
     expect(envelope.results).toHaveLength(1);
+    // The source is the one the error names, whole — not the first character
+    // of the CLI's comma separated `--source` list (which read "x" as "x" but
+    // once read "web" as "w").
     expect(envelope.results[0]).toMatchObject({
-      source: 'web',
+      source: 'x',
       status: 'unavailable',
       engine: null,
-      warnings: ['Every engine for the web source failed.\n  - tavily: 401'],
+      warnings: ['Every engine for the x source failed.\n  - grok-cli: not installed'],
     });
+    expect(envelope.meta.durationSeconds).toBeCloseTo(0.2, 3);
     expect(String(stderr.mock.calls.map((call) => call[0]).join(''))).toContain(
-      'Error: Every engine for the web source failed.',
+      'Error: Every engine for the x source failed.',
     );
     expect(process.exitCode).toBe(1);
+  });
+
+  it('names the source the error carries even when the CLI was given a list', async () => {
+    // `--source web,x` is a list; the envelope must not take "the first item"
+    // by slicing the string, which yields "w".
+    const { SourceRunError } = await vi.importActual<typeof import('./search.ts')>('./search.ts');
+    const failure = new SourceRunError(
+      'Every engine for the web source failed.\n  - tavily: 401',
+      [{ engine: 'tavily', ok: false, error: '401', durationSeconds: 0.1 }],
+      'web',
+    );
+    const { stdout, loading } = await runCli(
+      ['-q', 'anything', '--source', 'web,x'],
+      Promise.resolve(),
+      async () => {
+        throw failure;
+      },
+    );
+    await loading;
+    const envelope = JSON.parse(String(stdout.mock.calls.map((call) => call[0]).join(''))) as {
+      results: Array<{ source: string }>;
+    };
+    expect(envelope.results[0]?.source).toBe('web');
   });
 
   it('prints no envelope for a failure that is not an engine failure', async () => {

@@ -807,6 +807,10 @@ window.__ModuleLoader__.load({
         var probeState = react.useState('');
         var probeValue = probeState[0];
         var setProbe = probeState[1];
+        // The summary a save just wrote, kept only until the fresh doctor
+        // answer replaces the one on screen. A discard inside that window
+        // rebuilds the draft from it, not from the summary the save replaced.
+        var landedState = react.useState(null);
         // The page already heads the form with the plugin's title, so the form
         // is open from the start there: a collapsed block under that title
         // would ask for the same click twice.
@@ -856,6 +860,8 @@ window.__ModuleLoader__.load({
               if (fresh && Array.isArray(fresh.readiness)) {
                 const merged = Object.assign({}, saved, { readiness: fresh.readiness });
                 summaryState[1](merged);
+                // The fresh summary is on screen now: nothing is pending.
+                landedState[1](null);
                 // The chain order comes from the doctor's list, so the rows on
                 // screen have to follow the fresh one: a save that reordered
                 // the chain is only visible once the new order is read back.
@@ -1517,7 +1523,19 @@ window.__ModuleLoader__.load({
                     // whole row.
                     'aria-label': t.engine,
                     onChange: (event) => {
-                      draftState[1](selectEngine(summary, draft, event.target.value));
+                      const engine = event.target.value;
+                      draftState[1](function (previous) {
+                        const next = selectEngine(summary, previous, engine);
+                        // A reorder the user made before switching engines is
+                        // work they did on screen; switching the preferred
+                        // engine used to throw it away (the draft was rebuilt
+                        // from the doctor chain). The switch itself does not
+                        // touch the order, so the one on screen survives it.
+                        if (previous && Array.isArray(previous.order)) {
+                          return Object.assign({}, next, { order: previous.order.slice() });
+                        }
+                        return next;
+                      });
                       noteState[1]('');
                     },
                     style: {
@@ -1773,7 +1791,23 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     disabled: !dirty || note === t.saving,
                     onClick: () => {
-                      draftState[1](nextDraft(summary, summary.engine));
+                      // A discard inside the saved-but-not-yet-refreshed window
+                      // would rebuild the draft from the summary the save has
+                      // not replaced yet, putting the order the save just
+                      // replaced back on screen while the file holds the new
+                      // one. The order the save sent is what the file holds
+                      // now, so it survives the discard; everything else
+                      // resets to the saved summary as usual.
+                      const landed = landedState[0];
+                      const landedOrder = landed && landed.savedOrder ? landed.savedOrder.slice() : null;
+                      landedState[1](null);
+                      draftState[1](function (previous) {
+                        const reset = nextDraft(summary, summary.engine);
+                        if (landedOrder && previous && Array.isArray(previous.order)) {
+                          return Object.assign({}, reset, { order: landedOrder });
+                        }
+                        return reset;
+                      });
                       noteState[1]('');
                     },
                     style: {
@@ -1833,6 +1867,11 @@ window.__ModuleLoader__.load({
                             });
                           });
                           noteState[1](t.saved);
+                          // Remember the order the save sent: until the fresh
+                          // readiness lands, the summary on screen still holds
+                          // the pre-save order, and a discard must not put
+                          // that order back.
+                          landedState[1]({ savedOrder: draft.order });
                           refreshReadiness(next);
                         })
                         .catch((error) => {

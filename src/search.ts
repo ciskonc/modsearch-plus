@@ -154,12 +154,17 @@ const DEADLINE_KILL_GRACE_MS = 5_000;
  * path (which lets this reach the CLI) prints exactly what it always did.
  */
 export class SourceRunError extends Error {
+  /** The source the run was serving; the CLI's envelope must name it, not guess it. */
+  readonly source: Source;
+
   constructor(
     message: string,
     readonly attempts: EngineAttempt[],
+    source: Source = 'web',
   ) {
     super(message);
     this.name = 'SourceRunError';
+    this.source = source;
   }
 }
 
@@ -191,17 +196,21 @@ export function isSourceRunError(error: unknown): error is SourceRunError {
  * The serial path throws out of `runSearch` (its message is the CLI's own
  * error text), and the CLI prints this envelope on stdout beside that error so
  * a scripted caller gets JSON either way — the exit code stays 1.
+ * The source comes from the error itself: the CLI's `--source` is a comma
+ * separated list, and taking "the first one" from it once yielded `"w"`.
  */
 export function unavailableEnvelope(
-  options: { mode: RunMode; query: string | null; url: string | null; source: Source },
-  error: unknown,
+  options: { mode: RunMode; query: string | null; url: string | null },
+  error: SourceRunError,
 ): RunSearchResult {
+  const attempts = error.attempts ?? [];
+  const durationSeconds = attempts.reduce((sum, attempt) => sum + (attempt.durationSeconds ?? 0), 0);
   return {
     mode: options.mode,
     query: options.query,
     url: options.url,
-    results: [failedSourceEntry({ source: options.source }, error)],
-    meta: { generatedAt: new Date().toISOString(), durationSeconds: 0 },
+    results: [failedSourceEntry({ source: error.source }, error)],
+    meta: { generatedAt: new Date().toISOString(), durationSeconds: Number(durationSeconds.toFixed(3)) },
   };
 }
 
@@ -429,6 +438,7 @@ async function runParallelSearch(context: {
     throw new SourceRunError(
       [`Parallel search has no engines to run. ${hint}`, ...planNotes].join('\n'),
       [],
+      'web',
     );
   }
 
@@ -504,6 +514,7 @@ async function runParallelSearch(context: {
       ]
         .join('\n'),
       attempts,
+      'web',
     );
   }
 
@@ -633,10 +644,14 @@ async function runOneSource(
     // generic "no engine on this machine" pitch below would then claim engines
     // are missing that are in fact configured and working.
     if (plan.notes.some((note) => note.includes('--engine'))) {
-      throw new SourceRunError(plan.notes.join(' '), []);
+      throw new SourceRunError(plan.notes.join(' '), [], plan.source);
     }
     const base = noEngineMessage(SOURCE_ROLE[plan.source] === 'social' ? 'social' : mode);
-    throw new SourceRunError(plan.notes.length > 0 ? `${plan.notes.join(' ')}\n${base}` : base, []);
+    throw new SourceRunError(
+      plan.notes.length > 0 ? `${plan.notes.join(' ')}\n${base}` : base,
+      [],
+      plan.source,
+    );
   }
 
   const controller = options.cooldown;
@@ -887,6 +902,7 @@ async function runOneSource(
   throw new SourceRunError(
     `Every engine for the ${plan.source} source failed.\n${failures.map((line) => `  - ${line}`).join('\n')}`,
     attempts,
+    plan.source,
   );
 }
 

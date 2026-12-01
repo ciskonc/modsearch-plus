@@ -175,12 +175,13 @@ program
       // The envelope now goes out on both paths; the error text still leads on
       // stderr, and the exit code stays 1 either way.
       if (isSourceRunError(error)) {
+        // The error names the source that ran out; `--source` is a comma
+        // separated list, so it is not something to pick a character out of.
         const envelope = unavailableEnvelope(
           {
             mode: options.url ? 'fetch' : 'search',
             query: options.query ?? null,
             url: options.url ?? null,
-            source: options.source?.[0] ?? 'web',
           },
           error,
         );

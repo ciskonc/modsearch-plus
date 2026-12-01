@@ -26,8 +26,8 @@
       "id": "H-5.11.5-04",
       "changelogLine": 10,
       "files": ["src/main.ts", "src/search.ts", "src/main.test.ts"],
-      "assertion": "串行 -q 全引擎失败时 stdout 仍输出可 JSON.parse 的信封（results[0].status=unavailable, engine=null, warnings 含错误信息），stderr 含 'Error: Every engine'，退出码 1；非引擎失败不输出信封。",
-      "evidence": { "file": "src/main.ts", "lines": "177-185" }
+      "assertion": "串行 -q 全引擎失败时 stdout 仍输出可 JSON.parse 的信封（results[0].source = 失败所属的 source 整词——不是 --source 列表的首字符，web 就是 \"web\"；results[0].status=unavailable, engine=null, warnings 含错误信息；meta.durationSeconds = attempts 耗时之和），stderr 含 'Error: Every engine'，退出码 1；非引擎失败不输出信封。",
+      "evidence": { "file": "src/search.ts", "lines": "156-166, 200-214; src/main.ts 177-188; src/main.test.ts 198-265" }
     },
     {
       "id": "H-5.11.5-05",
@@ -70,6 +70,20 @@
       "files": ["src/dshPlugin.test.ts"],
       "assertion": "withConfig 等 4 处测试夹具在重定向 HOME/USERPROFILE 的同时 delete process.env.MODSEARCH_HOME，并在结束时恢复；shell 残留 MODSEARCH_HOME 时 65 个路由测试仍全绿。",
       "evidence": { "file": "src/dshPlugin.test.ts", "lines": "548-560" }
+    },
+    {
+      "id": "H-5.11.5-11",
+      "changelogLine": 17,
+      "files": ["dsh/client.js", "src/dshClient.test.ts"],
+      "assertion": "保存成功后、readiness 回填前的脏窗口内点「放弃修改」：卡片链序保持保存已落盘的顺序（不退回保存前旧序），note 清空，保存/放弃两按钮 disabled；readiness 到达后链序仍为文件 priority 序。",
+      "evidence": { "file": "dsh/client.js", "lines": "813, 864, 1789-1799, 1862; src/dshClient.test.ts 'does not let discard undo a save that already landed'" }
+    },
+    {
+      "id": "H-5.11.5-12",
+      "changelogLine": 18,
+      "files": ["dsh/client.js", "src/dshClient.test.ts"],
+      "assertion": "未保存的拖拽改序之后切换「首选引擎」：draft.order 保持用户拖出的顺序（不重建为 doctor 链序），draft.engine = 新选引擎，保存按钮可用；保存后文件 priority 按拖拽序落盘。「放弃修改」仍同时重置顺序与首选引擎。",
+      "evidence": { "file": "dsh/client.js", "lines": "1525-1541; src/dshClient.test.ts 'keeps an unsaved reorder when the preferred engine changes'" }
     }
   ]
 }

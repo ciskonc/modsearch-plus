@@ -448,6 +448,61 @@ describe('a save carries only what the save is about', () => {
     expect(draft.engine).toBe('exa');
     expect(draft.enabled.exa).toBe(true);
   });
+
+  it('keeps an unsaved reorder when the preferred engine changes', () => {
+    // The L5115 e2e run dragged keenable ahead of youcom and then changed
+    // the preferred engine: the draft was rebuilt from the doctor chain, and
+    // the drag vanished without a word. The switch is a decision about
+    // preference, not about the order; the order the user made on screen
+    // stays, and the save that follows carries it.
+    const { ConfigCard } = card();
+    const summary = { ...SUMMARY, readiness: READINESS };
+    const initial = card().nextDraft(summary, SUMMARY.engine);
+    const draft = { ...initial, order: ['youcom', 'keenable', 'firecrawl', 'tavily'] };
+    const nodes: Node[] = [];
+    let index = 0;
+    const slots: Array<{ value: unknown }> = [];
+    const react = {
+      createElement: (type: unknown, props: Record<string, unknown>, ...kids: unknown[]) => {
+        const node = { type, props: props ?? {}, kids };
+        nodes.push(node);
+        return node;
+      },
+      useState: () => {
+        const slot = index++;
+        if (!slots[slot]) {
+          slots[slot] = { value: [true, summary, draft, '', '', null][slot] };
+        }
+        return [
+          slots[slot].value,
+          (value: unknown) => {
+            slots[slot].value =
+              typeof value === 'function' ? (value as (prev: unknown) => unknown)(slots[slot].value) : value;
+          },
+        ];
+      },
+      useEffect: () => {},
+      useCallback: (fn: unknown) => fn,
+    };
+    const Input = function Input() {
+      return null;
+    };
+    const render = () => {
+      index = 0;
+      nodes.length = 0;
+      return ConfigCard(react, { Input })();
+    };
+    render();
+    const select = nodes.find((node) => node.type === 'select' && node.props['aria-label'] === 'Preferred engine');
+    if (!select) {
+      throw new Error('no engine select');
+    }
+    (select.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'tavily' } });
+    render();
+    const after = slots[2].value as { engine: string; order: string[] };
+    expect(after.engine).toBe('tavily');
+    expect(after.order).toEqual(['youcom', 'keenable', 'firecrawl', 'tavily']);
+  });
 });
 
 describe('the API key field is masked without being a password field', () => {
@@ -489,7 +544,7 @@ describe('the API key field is masked without being a password field', () => {
     for (const css of [{ supports: () => true }, { supports: () => false }, undefined]) {
       const built: Array<{ type: unknown; props: Record<string, unknown> }> = [];
       const draft = { engine: 'tavily', apiKey: '', baseURL: '', model: '' };
-      const states = [true, SUMMARY, draft, ''];
+      const states = [true, SUMMARY, draft, '', '', null];
       let index = 0;
       const react = {
         createElement: (type: unknown, props: Record<string, unknown>, ...kids: unknown[]) => {
@@ -1263,7 +1318,7 @@ describe('a save re-reads what the machine can do now', () => {
       useState: () => {
         const slot = index++;
         return [
-          [true, summary, draft, ''][slot],
+          [true, summary, draft, '', '', null][slot],
           (value: unknown) => {
             if (slot === 1) {
               summaries.push(value as Record<string, unknown>);
@@ -1315,7 +1370,7 @@ describe('a save re-reads what the machine can do now', () => {
       useState: () => {
         const slot = index++;
         return [
-          [true, SUMMARY, draft, '', ''][slot],
+          [true, SUMMARY, draft, '', '', null][slot],
           (value: unknown) => {
             if (slot === 3) {
               notes.push(String(value));
@@ -1339,6 +1394,110 @@ describe('a save re-reads what the machine can do now', () => {
       await Promise.resolve();
     }
     expect(notes).toEqual(['saving...', 'saved']);
+  });
+
+  it('does not let discard undo a save that already landed', async () => {
+    // Between "saved" and the fresh doctor answer, the two buttons are live
+    // again (the on-screen order is still the one the save sent, which differs
+    // from the doctor order the summary still carries). Discard in that window
+    // used to rebuild the draft from the stale summary, putting the order the
+    // save replaced back on screen while the file held the new one.
+    const fresh = [
+      { engine: 'tavily', ready: true, reason: 'API key present', keySource: 'file' },
+      { engine: 'exa', ready: true, reason: 'API key present', keySource: 'file' },
+    ];
+    const stale = [{ engine: 'exa', ready: true, reason: 'API key present', keySource: 'file' }];
+    let doctorAnswered = false;
+    const definition = evaluate({
+      lang: 'en',
+      fetch: (url: string, init?: { method?: string }) => {
+        if (init?.method === 'POST') {
+          return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...SUMMARY }) });
+        }
+        // The doctor answer stays pending until the test releases it, so the
+        // discard below lands inside the saved-but-not-yet-refreshed window.
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            doctorAnswered = true;
+            resolve({ ok: true, status: 200, json: () => Promise.resolve({ ...SUMMARY, readiness: fresh }) });
+          }, 50);
+        });
+      },
+    });
+    const card = definition.factory(() => ({})).__card;
+    const summary = { ...SUMMARY, readiness: stale };
+    // The user moved tavily ahead of exa; the draft holds that order.
+    const draft = {
+      ...card.nextDraft(summary, 'exa'),
+      apiKey: 'exa-new',
+      order: ['tavily', 'exa'],
+    };
+    const drafts: Array<Record<string, unknown>> = [];
+    const nodes: Node[] = [];
+    // One slot table per hook position across renders: a render reads what the
+    // previous render's setters wrote, as React would.
+    const slots: Array<{ value: unknown }> = [];
+    let index = 0;
+    const react = {
+      createElement: (type: unknown, props: Record<string, unknown>, ...kids: unknown[]) => {
+        const node = { type, props: props ?? {}, kids };
+        nodes.push(node);
+        return node;
+      },
+      useState: () => {
+        const slot = index++;
+        if (!slots[slot]) {
+          slots[slot] = { value: [true, summary, draft, '', '', null][slot] };
+        }
+        return [
+          slots[slot].value,
+          (value: unknown) => {
+            slots[slot].value =
+              typeof value === 'function' ? (value as (prev: unknown) => unknown)(slots[slot].value) : value;
+            if (slot === 2) {
+              drafts.push(slots[slot].value as Record<string, unknown>);
+            }
+          },
+        ];
+      },
+      useEffect: () => {},
+      useCallback: (fn: unknown) => fn,
+    };
+    const Input = function Input() {
+      return null;
+    };
+    const render = () => {
+      index = 0;
+      return card.ConfigCard(react, { Input })();
+    };
+    render();
+    const save = nodes.find((node) => node.type === 'button' && node.kids.includes('Save'));
+    if (!save) {
+      throw new Error('no save button');
+    }
+    (save.props.onClick as () => void)();
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    expect(doctorAnswered).toBe(false);
+    // The save kept the user's order on screen.
+    const afterSave = drafts[drafts.length - 1] as { order?: string[] };
+    expect(afterSave.order).toEqual(['tavily', 'exa']);
+    // Re-render: the discard handler now closes over the landed order the save
+    // recorded.
+    render();
+    nodes.length = 0;
+    render();
+
+    // Discard inside the window: the on-screen order must not go back to the
+    // stale doctor order while the file holds the saved one.
+    const discard = nodes.find((node) => node.type === 'button' && node.kids.includes('Discard'));
+    if (!discard) {
+      throw new Error('no discard button');
+    }
+    (discard.props.onClick as () => void)();
+    const afterDiscard = drafts[drafts.length - 1] as { order?: string[] };
+    expect(afterDiscard.order).toEqual(['tavily', 'exa']);
   });
 });
 
