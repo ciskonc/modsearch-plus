@@ -19,6 +19,17 @@
 - Changing the preferred engine keeps an unsaved reorder. The switch rebuilt the whole draft from the doctor chain, so a drag made just before it disappeared without a word; the save that followed then wrote the old order. The switch is a decision about preference, not about the order, so the order on screen now survives it (a discard still resets both).
 - The repository checks itself before anyone has to. A push to `main` runs the SOP gates (the fact source behind the plan, the encoding, the filename guards, the drift checks), then packs the tarball and installs it into a throwaway directory to run its own CLI; a nightly job walks the card on a private instance, and another one says when upstream `liustack/modsearch` has moved. The gates read the version in `package.json`, so a version that is still being written reports `unverified` instead of guessing.
 
+## 5.11.6 - 2026-12-02
+
+<!-- sop-files: CHANGELOG.md, package.json, e2e/sop/e2e-ui.py, e2e/sop/state-machine.json, scripts/gen-e2e-ui.mjs, README.md, README.zh-CN.md, INSTALL.md, docs/harness-setup.md, docs/harness-setup.zh-CN.md, docs/dsh.md, docs/dsh.zh-CN.md, skills/modsearch/SKILL.md, skills/modsearch/scripts/run.sh, skills/modsearch/scripts/run.ps1, skills/modsearch/references/runtime.md -->
+
+- The card harness waits for the welcome dialog before it decides there is none. The first-run dialog mounts after the page paints, so a mask that had not arrived yet read as "no dialog"; the harness went on to click the sidebar, and the dialog's mask swallowed the click. Every case then ended blocked on a card that had never been opened.
+- The card harness opens the card. It waited for the row's "View modsearch-plus" button to become visible and never clicked it, so the card stayed closed while the harness waited for a footer that could not arrive.
+- A card that failed to load is a state to assert, not a reason to stop. The harness turned the load-failed card into a blocker, so the case that deliberately breaks readiness could never check the card's own error state.
+- The arrow a case presses is the last row's. A fixed engine name moved to the top of the list once the chain had been reordered, and the button that moves a row up is disabled there; the case now presses the last row's own arrow, which is never disabled.
+- The stability check converges. It demanded two equal readings in a row, and the card legitimately re-orders once after a discard; it now reads until two readings agree.
+- The saved order is checked against the order the file keeps. The card writes the chain the user dragged and re-reads it in file-priority order, so the checks compare the screen with that order rather than with the pre-save draft.
+
 ## 5.11.4 - 2026-11-30
 
 - The card's test probe asks each engine through the source it actually serves. The probe ran every engine with `--source web`, so `grok-cli` — a social-only engine — could never pass: a machine with grok installed and signed in still got a permanent red light, and the reason ("grok-cli cannot search") blamed the engine for a question it was never meant to answer. The probe now sends `--source x` for social engines and `--source web` for everyone else, so the red light that remains on a machine without the grok CLI says the true thing: the binary is not installed.
