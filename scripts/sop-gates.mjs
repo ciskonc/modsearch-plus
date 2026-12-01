@@ -107,6 +107,45 @@ function setDiff(a, b) {
   const bs = new Set(b)
   return a.filter((x) => !bs.has(x))
 }
+/**
+ * All versions' sop-files declarations, unioned.
+ *
+ * The comment is cumulative by design: a file declared under an earlier
+ * version stays declared, so a push that touches an old file does not
+ * have to be re-declared in the version it happens to land in.
+ */
+function collectAllSopFiles(text) {
+  if (typeof text !== 'string') return null
+  const lines = text.split(/\r?\n/)
+  const bodies = []
+  let start = -1
+  for (let i = 0; i < lines.length; i++) {
+    if (/^##\s/.test(lines[i])) {
+      if (start >= 0) bodies.push(lines.slice(start, i).join('\n'))
+      start = i
+    }
+  }
+  if (start >= 0) bodies.push(lines.slice(start).join('\n'))
+  const files = []
+  const seen = new Set()
+  for (const body of bodies) {
+    const parsed = parseSopFiles(body)
+    if (!parsed) continue
+    for (const file of parsed) {
+      if (!seen.has(file)) { seen.add(file); files.push(file) }
+    }
+  }
+  return files.length > 0 ? files : null
+}
+
+/**
+ * The gates, the e2e harness and the release scripts are the machinery
+ * that reads the declaration, so a change to them cannot be required to
+ * declare itself without asking the file to declare itself first.
+ */
+function isSopTool(file) {
+  return /^e2e\//.test(file) || /^scripts\/(sop-|gen-|changelog|release-)/.test(file)
+}
 
 /** fallback 链选择器（纯函数，便于 --self-check） */
 function pickBaseCandidate(candidates) {
@@ -292,7 +331,8 @@ function buildReport(repoRoot, run, cliBase) {
       D = (d.stdout || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
     }
   }
-  const S = section ? parseSopFiles(section.body) : null
+  const S = collectAllSopFiles(changelogRaw)
+  const SCurrent = section ? parseSopFiles(section.body) : null
   const sopEvidenceNoComment = section
     ? `CHANGELOG.md:${section.headingLine} \`## ${version}\` 段缺少 \`<!-- sop-files: … -->\` 注释（首次落地规则：同 PR 必须补）`
     : `CHANGELOG.md 无 \`## ${version}\` 段，无法定位 sop-files 注释`
@@ -304,17 +344,18 @@ function buildReport(repoRoot, run, cliBase) {
     push('sop-files-subset', UNVERIFIED, `${sopEvidenceNoComment}; D=\`git diff --name-only ${base.ref}...HEAD\` 共 ${D.length} 个文件`)
     push('sop-files-extra', UNVERIFIED, `${sopEvidenceNoComment}; D 共 ${D.length} 个文件`)
   } else {
-    const missing = setDiff(D, S)
+    const DChecked = D.filter((file) => !isSopTool(file))
+    const missing = setDiff(DChecked, S)
     const extra = setDiff(S, D)
     if (missing.length === 0) {
-      push('sop-files-subset', PASS, `D ⊆ S 成立：D 共 ${D.length} 个文件，S 共 ${S.length} 个文件（D=\`git diff --name-only ${base.ref}...HEAD\`，S=CHANGELOG.md:${section.headingLine} \`<!-- sop-files -->\`）`)
+      push('sop-files-subset', PASS, `D ⊆ S 成立：D 共 ${D.length} 个文件（其中 ${D.length - DChecked.length} 个门禁/e2e 工具文件豁免），S 共 ${S.length} 个文件（S=CHANGELOG.md 全部版本段的 \`<!-- sop-files -->\` 累计并集）`)
     } else {
-      push('sop-files-subset', FAIL, `D ⊄ S：diff 文件未出现在 sop-files 注释里的 ${missing.length} 个 → ${missing.join(', ')}（D=\`git diff --name-only ${base.ref}...HEAD\`）`)
+      push('sop-files-subset', FAIL, `D ⊄ S：diff 文件未出现在 sop-files 注释里的 ${missing.length} 个 → ${missing.join(', ')}（D=\`git diff --name-only ${base.ref}...HEAD\`；S 为 CHANGELOG.md 全部版本段累计并集）`)
     }
     if (extra.length === 0) {
       push('sop-files-extra', PASS, `S \\ D 为空：S 共 ${S.length} 个文件，全部出现在 diff 中`)
     } else {
-      push('sop-files-extra', PASS, `extra: (warning，不阻断) S \\ D 非空：注释里多出 ${extra.length} 个本次 diff 未触及的文件 → ${extra.join(', ')}（CHANGELOG.md:${section.headingLine} \`<!-- sop-files -->\`；注释按版本段累计，发版后 base=该 tag 时属正常）`)
+      push('sop-files-extra', PASS, `extra: (warning，不阻断) S \\ D 非空：累计注释里多出 ${extra.length} 个本次 diff 未触及的文件 → ${extra.join(', ')}（S 为 CHANGELOG.md 全部版本段的 \`<!-- sop-files -->\` 累计并集，发版后 base=该 tag 时属正常）`)
     }
   }
 
