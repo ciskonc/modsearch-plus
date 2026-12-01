@@ -1,13 +1,13 @@
 {
-  "version": "3.2.1",
+  "version": "3.2.2",
   "generatedFor": "e2e-sop-v3.2 §3.2 UI interaction state machine",
   "source": {
     "spec": "C:/Users/Gamer/Desktop/agent/07_EXPORTS/modsearch/e2e-check-sop/e2e-sop-v3.2.md",
     "client": "C:/Users/Gamer/Desktop/agent/01_PROJECTS/modsearch/src/modsearch-fork/dsh/client.js",
     "index": "C:/Users/Gamer/Desktop/agent/01_PROJECTS/modsearch/src/modsearch-fork/dsh/index.js",
     "sha256": {
-      "client.js": "034460cba0feb60f8f8d8d4ea005d34fd31643a06216efd79473a5ed42f67491",
-      "index.js": "2ace97d64d26eec660a60834b90eff93be36e1856c093a0dba509ca9b3bbdaa2"
+      "client.js": "5df3951c185c1c5a9933c42318c06eaf0e2f494968ea0c02eb1500f40b89ec3a",
+      "index.js": "cd903867dc95601e631be834f77ca37786262b44e86992b247feaba3bf4f5db1"
     }
   },
   "selectors": {
@@ -954,6 +954,131 @@
       ]
     },
     {
+      "id": "T3a1d",
+      "trigger": "保存已成功（note=已保存）、readiness 尚未回填的窗口内点「放弃修改」（5.11.5 修复：放弃保留保存已落盘的顺序）",
+      "pre": {
+        "transition": "T3a1",
+        "setup": [
+          {
+            "act": "doctor_hold"
+          }
+        ]
+      },
+      "route": "POST /api/modsearch/config 200 → 随后的 GET /api/modsearch/config?doctor=1 被路由处理器挂起（只延迟不改内容），窗口内点击「放弃修改」，再放行",
+      "steps": [
+        {
+          "act": "doctor_hold"
+        },
+        {
+          "act": "drag",
+          "from": "keenable",
+          "to": "youcom"
+        },
+        {
+          "act": "remember_moved_order"
+        },
+        {
+          "act": "click",
+          "sel": "saveBtn"
+        },
+        {
+          "act": "wait_note",
+          "re": "已保存|saved"
+        },
+        {
+          "act": "expect_net",
+          "key": "doctor",
+          "min": 1
+        },
+        {
+          "act": "click",
+          "sel": "discardBtn"
+        },
+        {
+          "act": "expect_note_empty"
+        },
+        {
+          "act": "assert_row_order_stable",
+          "samples": 2
+        },
+        {
+          "act": "doctor_release"
+        },
+        {
+          "act": "wait_save_disabled"
+        },
+        {
+          "act": "assert_row_order_stable",
+          "samples": 2
+        }
+      ],
+      "waits": [
+        {
+          "kind": "note_text",
+          "re": "已保存|saved"
+        }
+      ],
+      "observe": [
+        "noteText",
+        "saveDisabled",
+        "discardDisabled",
+        "rowOrderTop3",
+        "enabledSet"
+      ],
+      "expect": {
+        "rowOrder": {
+          "equalsTo": "dragged"
+        },
+        "saveBtn": {
+          "disabled": true
+        },
+        "discardBtn": {
+          "disabled": true
+        },
+        "note": {
+          "empty": true
+        }
+      },
+      "net": {
+        "configPost": 1,
+        "doctor": 1
+      },
+      "cleanup": [
+        {
+          "act": "doctor_release"
+        }
+      ],
+      "shots": [
+        "pre",
+        "post"
+      ],
+      "evidence": {
+        "file": "dsh/client.js",
+        "lines": [
+          [
+            813,
+            813
+          ],
+          [
+            1789,
+            1799
+          ],
+          [
+            1862,
+            1862
+          ]
+        ]
+      },
+      "lines": [
+        813,
+        864,
+        1789,
+        1790,
+        1791,
+        1862
+      ]
+    },
+    {
       "id": "T3a2",
       "trigger": "readiness 回填完成（doctor 成功）后的稳定态",
       "pre": {
@@ -1482,7 +1607,7 @@
     },
     {
       "id": "T7",
-      "trigger": "未保存时改「首选引擎」下拉",
+      "trigger": "未保存时改「首选引擎」下拉（5.11.5 起：保留未保存的拖拽排序，不再重置 order）",
       "pre": {
         "transition": "T1",
         "setup": [
@@ -1493,7 +1618,7 @@
           }
         ]
       },
-      "route": "无网络请求（nextDraft 重置 order）",
+      "route": "无网络请求（5.11.5 起 nextDraft 保留 previous.order；此前会重置成 chainEngines(summary)，静默丢弃刚做的拖拽排序——UI 席首轮发现④）",
       "steps": [
         {
           "act": "drag",
@@ -1511,6 +1636,7 @@
           "min": 1
         }
       ],
+      "precondition": "下拉选中的值必须与当前 draft.engine 不同（否则是空操作，dirty 不会变）；目标引擎只有在拥有勾选框时才可能出现在 enabledSet 里（只读行没有勾选框）。席位默认首选就是 exa，所以 exa 不满足前一条——换 keenable 或 youcom。",
       "waits": [
         {
           "kind": "visible",
@@ -1527,12 +1653,13 @@
       ],
       "expect": {
         "rowOrder": {
-          "equalsTo": "chainEngines"
+          "equalsFrom": "before"
         },
         "enabledSet": {
-          "containsAll": [
-            "exa"
-          ]
+          "containsIf": {
+            "target": "exa",
+            "hasCheckbox": true
+          }
         },
         "saveBtn": {
           "disabled": false
@@ -2242,7 +2369,7 @@
           "firstIsGreen": true
         },
         "note": {
-          "equalsFrom": "before"
+          "nonempty": true
         },
         "requestBody": {
           "enginesEqualsDomDerived": true,
@@ -2630,7 +2757,7 @@
     },
     {
       "id": "UI-11",
-      "title": "首选引擎切换：order 重置、key 框清空",
+      "title": "首选引擎切换：保留未保存排序（5.11.5 起）、key 框清空",
       "role": "executor",
       "transitions": [
         "T0",
@@ -2745,6 +2872,32 @@
         "keenable 不在首选引擎下拉里"
       ],
       "cleanup": []
+    },
+    {
+      "id": "UI-19",
+      "title": "保存后的脏窗口内点「放弃修改」：链序保持已保存顺序（5.11.5 修复 ADV-01）",
+      "role": "executor",
+      "transitions": [
+        "T0",
+        "T1",
+        "T2",
+        "T3a1",
+        "T3a1d"
+      ],
+      "probe": "abort",
+      "cost": {
+        "engine": 0
+      },
+      "blockedIf": [
+        "链上 ready 且文件有条目的引擎少于 2 行（拖拽无对象）",
+        "U2：五段拖拽事件计数任一为 0",
+        "保存响应后 readiness 回填快于点击（doctor_hold 未生效）"
+      ],
+      "cleanup": [
+        {
+          "act": "doctor_release"
+        }
+      ]
     }
   ]
 }

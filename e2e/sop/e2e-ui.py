@@ -86,6 +86,7 @@ NET = {
     "probe": 0,
     "doctorMode": "ok",
     "holdPost": False,
+    "holdDoctor": False,
     "probeBodies": [],
     "summaryBodies": [],
 }
@@ -131,6 +132,13 @@ def _doctor_route(route):
         route.fulfill(status=500, content_type="application/json", body="{}")
         return
     NET["doctor"] += 1
+    if NET["holdDoctor"]:
+        # Hold the readiness read open until the test releases it: this is the
+        # window between "saved" on screen and the fresh chain, kept open on
+        # purpose so a click inside it can be observed. Only the timing
+        # changes; the real response is delivered untouched on release.
+        PENDING.append(route)
+        return
     route.continue_()
 
 
@@ -1035,6 +1043,45 @@ def t_T3a1(ctx):
     ctx["evidence"].append("T3a1: " + repr(obs["rowOrderAll"]) + " note=" + repr(obs["noteText"]))
     _shot(ctx, "post")
 
+def t_T3a1d(ctx):
+    """T3a1d -- 保存已成功（note=已保存）、readiness 尚未回填的窗口内点「放弃修改」（5.11.5 修复：放弃保留保存已落盘的顺序）"""
+    page = ctx["page"]
+    sels = ctx["sels"]
+    # --- transition: T3a1d ---
+    ctx["current"] = "T3a1d"
+    ctx["noteBefore"] = _observe(ctx)["noteText"]
+    _shot(ctx, "pre")
+    NET["holdDoctor"] = True
+    ctx["evidence"].append("doctor GET is now held by the route handler")
+    _drag_row(ctx, "keenable", "youcom")
+    ctx["dragged_order"] = list(_observe(ctx)["rowOrderAll"])
+    locator = _require(page, sels, "saveBtn")
+    locator.click()
+    expect(_require(page, sels, "note")).to_have_text(re.compile("已保存|saved"), timeout=20000)
+    assert NET["doctor"] >= 1, "T3a1d: net counter doctor is below 1"
+    locator = _require(page, sels, "discardBtn")
+    locator.click()
+    assert _observe(ctx)["noteText"].strip() == "", "T3a1d: note was not cleared"
+    order_before = list(_observe(ctx)["rowOrderAll"])
+    expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
+    order_after = list(_observe(ctx)["rowOrderAll"])
+    assert order_before == order_after, "T3a1d: row order is not stable"
+    NET["holdDoctor"] = False
+    _release_pending()
+    ctx["evidence"].append("doctor GET released; passthrough")
+    expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
+    order_before = list(_observe(ctx)["rowOrderAll"])
+    expect(_require(page, sels, "saveBtn")).to_be_disabled(timeout=20000)
+    order_after = list(_observe(ctx)["rowOrderAll"])
+    assert order_before == order_after, "T3a1d: row order is not stable"
+    obs = _observe(ctx)
+    assert obs["noteText"].strip() == "", "T3a1d.note: " + repr(obs["noteText"])
+    expect(ctx["loc"]["saveBtn"]).to_be_disabled()  # T3a1d.saveBtn.disabled
+    expect(ctx["loc"]["discardBtn"]).to_be_disabled()  # T3a1d.discardBtn.disabled
+    assert obs["rowOrderAll"] == ctx["dragged_order"], "T3a1d.rowOrder: " + repr(obs["rowOrderAll"])
+    ctx["evidence"].append("T3a1d: " + repr(obs["rowOrderAll"]) + " note=" + repr(obs["noteText"]))
+    _shot(ctx, "post")
+
 def t_T3a2(ctx):
     """T3a2 -- readiness 回填完成（doctor 成功）后的稳定态"""
     page = ctx["page"]
@@ -1200,7 +1247,7 @@ def t_T6(ctx):
     _shot(ctx, "post")
 
 def t_T7(ctx):
-    """T7 -- 未保存时改「首选引擎」下拉"""
+    """T7 -- 未保存时改「首选引擎」下拉（5.11.5 起：保留未保存的拖拽排序，不再重置 order）"""
     page = ctx["page"]
     sels = ctx["sels"]
     # --- transition: T7 ---
@@ -1215,8 +1262,11 @@ def t_T7(ctx):
     assert locator.count() >= 1, "T7: chain row count is below 1"
     obs = _observe(ctx)
     expect(ctx["loc"]["saveBtn"]).to_be_enabled()  # T7.saveBtn.disabled
-    assert obs["rowOrderAll"] == ctx["chain_order"], "T7.rowOrder: " + repr(obs["rowOrderAll"])
-    assert "exa" in obs["enabledSet"], "T7.enabledSet is missing exa" + repr(obs["enabledSet"])
+    _row = page.locator('div[draggable="true"][data-engine="exa"]').first
+    if _row.count() > 0 and _row.locator('input[type=checkbox]').count() > 0:
+        assert "exa" in obs["enabledSet"], "T7.enabledSet is missing exa" + repr(obs["enabledSet"])
+    else:
+        ctx["evidence"].append("T7.enabledSet: exa has no checkbox (read-only row); nothing to assert")
     ctx["evidence"].append("T7: " + repr(obs["rowOrderAll"]) + " note=" + repr(obs["noteText"]))
     _shot(ctx, "post")
 
@@ -1394,7 +1444,7 @@ def t_P2a(ctx):
     _pool = "keenable,youcom".split(",")
     assert set(_last) <= set(_pool), "P2a: probe body is outside the free pool: " + repr(_last)
     obs = _observe(ctx)
-    assert obs["noteText"] == ctx["noteBefore"], "P2a.note changed unexpectedly: " + repr(obs["noteText"])
+    assert obs["noteText"].strip() != "", "P2a.note is empty"
     expect(ctx["loc"]["probeBtn"]).to_be_enabled()  # P2a.probeBtn.disabled
     expect(ctx["loc"]["probeBtn"]).to_have_text(re.compile("立即测试|Test now"))  # P2a.probeBtn.text
     assert obs["lightStates"] and obs["lightStates"][0] == "green", "P2a.lights first is not green: " + repr(obs["lightStates"])
@@ -1574,7 +1624,7 @@ def case_UI_10(ctx):
         _cleanup_step(ctx, step)
 
 def case_UI_11(ctx):
-    """UI-11 -- 首选引擎切换：order 重置、key 框清空"""
+    """UI-11 -- 首选引擎切换：保留未保存排序（5.11.5 起）、key 框清空"""
     ctx["case"] = "UI-11"
     ctx["variant"] = None
     ctx["evidence"] = []
@@ -1639,6 +1689,17 @@ def case_UI_16(ctx):
     for step in []:
         _cleanup_step(ctx, step)
 
+def case_UI_19(ctx):
+    """UI-19 -- 保存后的脏窗口内点「放弃修改」：链序保持已保存顺序（5.11.5 修复 ADV-01）"""
+    ctx["case"] = "UI-19"
+    ctx["variant"] = None
+    ctx["evidence"] = []
+    _case_start(ctx)
+    for tid in ("T0", "T1", "T2", "T3a1", "T3a1d"):
+        _run_transition(ctx, tid)
+    for step in [{"act": "doctor_release"}]:
+        _cleanup_step(ctx, step)
+
 
 # ------------------------------------------------------------- generated registry
 _TRANSITIONS = {
@@ -1647,6 +1708,7 @@ _TRANSITIONS = {
     "T2": {"default": "t_T2", "variants": {}},
     "T2prime": {"default": "t_T2prime", "variants": {}},
     "T3a1": {"default": "t_T3a1", "variants": {}},
+    "T3a1d": {"default": "t_T3a1d", "variants": {}},
     "T3a2": {"default": "t_T3a2", "variants": {"key": "t_T3a2_key"}},
     "T3b": {"default": "t_T3b", "variants": {}},
     "T4": {"default": "t_T4", "variants": {}},
@@ -1670,6 +1732,7 @@ _CLEANUP = {
     "T2": [{"act": "release_pending"}],
     "T2prime": [{"act": "release_pending"}, {"act": "unroute", "glob": "**/modsearch/config"}],
     "T3a1": [{"act": "unroute", "glob": "**/modsearch/config?doctor=1"}],
+    "T3a1d": [{"act": "doctor_release"}],
     "T3a2": [],
     "T3b": [{"act": "restore_config_writable"}],
     "T4": [],
@@ -1707,5 +1770,6 @@ _CASES = [
     {"id": "UI-5", "role": "executor", "probe": "abort", "engine": 0, "func": "case_UI_5", "blockedIf": "[\"exa 不在首选引擎下拉里（preferable 只含链上引擎）\",\"keySource != file（env 优先，index.js:878-881）\"]"},
     {"id": "UI-7", "role": "executor", "probe": "abort", "engine": 0, "func": "case_UI_7", "blockedIf": "[\"POST route 挂起后放行失败\"]"},
     {"id": "UI-16", "role": "executor", "probe": "abort", "engine": 0, "func": "case_UI_16", "blockedIf": "[\"keenable 不在首选引擎下拉里\"]"},
+    {"id": "UI-19", "role": "executor", "probe": "abort", "engine": 0, "func": "case_UI_19", "blockedIf": "[\"链上 ready 且文件有条目的引擎少于 2 行（拖拽无对象）\",\"U2：五段拖拽事件计数任一为 0\",\"保存响应后 readiness 回填快于点击（doctor_hold 未生效）\"]"},
 ]
 

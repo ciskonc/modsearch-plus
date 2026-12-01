@@ -85,6 +85,8 @@ const KNOWN_ACTS = [
   'route_fulfill',
   'unroute',
   'route_hold',
+  'doctor_hold',
+  'doctor_release',
   'release_pending',
   'set_probe',
   'reload',
@@ -347,6 +349,17 @@ function renderStep(step, tid, indent) {
       L.push(`${p}NET["holdPost"] = True`);
       L.push(`${p}ctx["evidence"].append("config POST is now held by the route handler")`);
       break;
+    case 'doctor_hold':
+      // Keep the readiness GET open until release: opens the window between
+      // "saved" and the fresh chain. Timing only; nothing is rewritten.
+      L.push(`${p}NET["holdDoctor"] = True`);
+      L.push(`${p}ctx["evidence"].append("doctor GET is now held by the route handler")`);
+      break;
+    case 'doctor_release':
+      L.push(`${p}NET["holdDoctor"] = False`);
+      L.push(`${p}_release_pending()`);
+      L.push(`${p}ctx["evidence"].append("doctor GET released; passthrough")`);
+      break;
     case 'release_pending':
       L.push(`${p}_release_pending()`);
       break;
@@ -548,6 +561,17 @@ function renderExpect(exp, tid, indent) {
     }
     for (const name of g.excludes || []) {
       L.push(`${p}assert ${pyStr(name)} not in obs["enabledSet"], ${pyStr(tid + '.enabledSet still holds ' + name)}`);
+    }
+    // `containsIf: {target, hasCheckbox}`: only engines that own a checkbox
+    // can ever be in enabledSet (read-only rows have none), so the claim is
+    // conditional on the row kind the DOM actually shows.
+    if (g.containsIf && typeof g.containsIf === 'object') {
+      const target = g.containsIf.target;
+      L.push(`${p}_row = page.locator('div[draggable="true"][data-engine=${pyStr(target)}]').first`);
+      L.push(`${p}if _row.count() > 0 and _row.locator('input[type=checkbox]').count() > 0:`);
+      L.push(`${p}    assert ${pyStr(target)} in obs["enabledSet"], ${pyStr(tid + '.enabledSet is missing ' + target)} + repr(obs["enabledSet"])`);
+      L.push(`${p}else:`);
+      L.push(`${p}    ctx["evidence"].append(${pyStr(tid + '.enabledSet: ' + target + ' has no checkbox (read-only row); nothing to assert')})`);
     }
   }
   if (e.lights) {
@@ -776,6 +800,7 @@ NET = {
     "probe": 0,
     "doctorMode": "ok",
     "holdPost": False,
+    "holdDoctor": False,
     "probeBodies": [],
     "summaryBodies": [],
 }
@@ -821,6 +846,13 @@ def _doctor_route(route):
         route.fulfill(status=500, content_type="application/json", body="{}")
         return
     NET["doctor"] += 1
+    if NET["holdDoctor"]:
+        # Hold the readiness read open until the test releases it: this is the
+        # window between "saved" on screen and the fresh chain, kept open on
+        # purpose so a click inside it can be observed. Only the timing
+        # changes; the real response is delivered untouched on release.
+        PENDING.append(route)
+        return
     route.continue_()
 
 
