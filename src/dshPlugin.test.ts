@@ -141,12 +141,13 @@ afterEach(() => {
 });
 
 /** Point MODSEARCH_DSH_CLI at a node script whose stdout is this envelope. */
-function fakeCli(body: string): void {
+function fakeCli(body: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modsearch-dsh-cli-'));
   created.push(dir);
   const file = path.join(dir, 'cli.js');
   fs.writeFileSync(file, body);
   process.env.MODSEARCH_DSH_CLI = file;
+  return file;
 }
 
 function envelopeCli(entry: Record<string, unknown>): void {
@@ -532,6 +533,38 @@ function postOf(payload: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/**
+ * Point HOME, USERPROFILE and MODSEARCH_HOME at one directory, and return the
+ * function that puts the environment back.
+ *
+ * The CLI reads MODSEARCH_HOME before either home variable (src/util/paths.ts),
+ * and the plugin's host half spawns that CLI. A MODSEARCH_HOME left in the
+ * environment — by an operator's shell running a real e2e seat, or by another
+ * test — would send every route to a config file other than the one this test
+ * just wrote, and the suite would fail on "the engine is not configured" for
+ * reasons that have nothing to do with the plugin. So the temporary home
+ * replaces all three, and an absent MODSEARCH_HOME is restored as absent.
+ */
+function isolateHome(home: string): () => void {
+  const saved = {
+    HOME: process.env.HOME,
+    USERPROFILE: process.env.USERPROFILE,
+    MODSEARCH_HOME: process.env.MODSEARCH_HOME,
+  };
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  delete process.env.MODSEARCH_HOME;
+  return () => {
+    process.env.HOME = saved.HOME;
+    process.env.USERPROFILE = saved.USERPROFILE;
+    if (saved.MODSEARCH_HOME === undefined) {
+      delete process.env.MODSEARCH_HOME;
+    } else {
+      process.env.MODSEARCH_HOME = saved.MODSEARCH_HOME;
+    }
+  };
+}
+
 /** Run against a temporary HOME holding this config file. */
 async function withConfig(
   contents: unknown,
@@ -542,9 +575,7 @@ async function withConfig(
   const file = path.join(home, '.modsearch', 'config.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, typeof contents === 'string' ? contents : JSON.stringify(contents));
-  const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
+  const restoreHome = isolateHome(home);
   try {
     // @ts-expect-error untyped on purpose
     const plugin = (await import('../dsh/index.js')) as {
@@ -554,8 +585,7 @@ async function withConfig(
     plugin.apply(stage.ctx as never, pluginConfig);
     await run(stage.routes['modsearch-config'], file, stage);
   } finally {
-    process.env.HOME = realHome.HOME;
-    process.env.USERPROFILE = realHome.USERPROFILE;
+    restoreHome();
     fs.rmSync(home, { recursive: true, force: true });
   }
 }
@@ -982,6 +1012,53 @@ describe('dsh settings card route', () => {
     });
   });
 
+  it('refuses a probe that names no engine, instead of probing every keyed one', async () => {
+    // The probe really calls each engine and may bill. An empty body used to
+    // widen to "all seven keyed engines", so a mistyped request spent quota
+    // on engines nobody asked about. The body must name the engines now; a
+    // list that is empty, missing, or all unknown names is a 400 and the CLI
+    // is never spawned.
+    const calls = path.join(os.tmpdir(), `modsearch-probe-calls-${process.pid}-${Date.now()}`);
+    fakeCli(`
+      require('node:fs').appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n');
+      console.log(JSON.stringify({ results: [] }));
+    `);
+    await withConfig({ engine: 'tavily' }, async (_handler, _file, stage) => {
+      for (const body of [{}, { engines: [] }, { engines: ['no-such-engine', 'local'] }]) {
+        const { status, body: reply } = await callRoute(
+          stage.routes['modsearch-probe'],
+          postOf(body),
+        );
+        expect(status).toBe(400);
+        expect(String(reply.error)).toContain('engines list required');
+      }
+      const raw = await callRoute(stage.routes['modsearch-probe'], {
+        method: 'POST',
+        url: '/modsearch/probe',
+        headers: { origin: '' },
+        body: '',
+      });
+      expect(raw.status).toBe(400);
+      expect(fs.existsSync(calls)).toBe(false);
+    });
+  });
+
+  it('tells the card which engines exist and which need no key, so the two halves share one list', async () => {
+    // The card's own engine and keyless literals are a first-paint fallback
+    // only; the summary carries the host's lists, and the card reads them from
+    // there. A new engine added to the host therefore appears on the card
+    // without a second edit — and the test below pins the fallback to it.
+    await withConfig({ engine: 'tavily' }, async (handler) => {
+      const { body } = await callRoute(handler, { method: 'GET', url: '/modsearch/config' });
+      expect(body.cardEngines).toEqual(
+        expect.arrayContaining(['tavily', 'exa', 'zhipu', 'grok-cli', 'local']),
+      );
+      expect(body.cardEngines).not.toContain('glm');
+      expect(body.keyless).toEqual(expect.arrayContaining(['firecrawl', 'keenable', 'youcom']));
+      expect(body.keyless).not.toContain('tavily');
+    });
+  });
+
   it('reports a broken config instead of treating it as empty', async () => {
     await withConfig('{ this is not json', async (handler, file) => {
       const read = await callRoute(handler, { method: 'GET', url: '/modsearch/config' });
@@ -1001,9 +1078,7 @@ describe('dsh settings card route', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(real, JSON.stringify({ engine: 'tavily' }));
     fs.symlinkSync(real, file);
-    const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
+    const restoreHome = isolateHome(home);
     try {
       // @ts-expect-error untyped on purpose
       const plugin = (await import('../dsh/index.js')) as {
@@ -1019,8 +1094,7 @@ describe('dsh settings card route', () => {
       expect(String(body.error)).toContain('symlink');
       expect(JSON.parse(fs.readFileSync(real, 'utf-8'))).toEqual({ engine: 'tavily' });
     } finally {
-      process.env.HOME = realHome.HOME;
-      process.env.USERPROFILE = realHome.USERPROFILE;
+      restoreHome();
     }
   });
 
@@ -1324,9 +1398,7 @@ describe('a parameter the host ignored is said first, not last', () => {
     const file = path.join(home, '.modsearch', 'config.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ engines: {} }));
-    const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
+    const restoreHome = isolateHome(home);
     try {
       const { tools } = await load();
       const tool = toolNamed(tools, 'web_search_pro') as RegisteredTool;
@@ -1335,8 +1407,7 @@ describe('a parameter the host ignored is said first, not last', () => {
         warnings: string[];
       };
     } finally {
-      process.env.HOME = realHome.HOME;
-      process.env.USERPROFILE = realHome.USERPROFILE;
+      restoreHome();
       fs.rmSync(home, { recursive: true, force: true });
     }
   }
@@ -1369,9 +1440,7 @@ describe('the plugin and the CLI read one config the same way', () => {
       engines: { exa: { apiKey: 'exa-a', priority: 2 }, tavily: { apiKey: 'tvly-a' } },
     };
     fs.writeFileSync(file, JSON.stringify(contents));
-    const realHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
+    const restoreHome = isolateHome(home);
     try {
       // The CLI's reading.
       const migrated = migrateLegacyConfig(
@@ -1405,9 +1474,34 @@ describe('the plugin and the CLI read one config the same way', () => {
         priorityOf(migrated.engines?.tavily?.priority),
       );
     } finally {
-      process.env.HOME = realHome.HOME;
-      process.env.USERPROFILE = realHome.USERPROFILE;
+      restoreHome();
       fs.rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the card and the host name the same engines', () => {
+  // The host half owns the engine lists (CARD_ENGINES, KEYLESS_ENGINES) and
+  // sends them with every summary; the card keeps its own copies only so the
+  // first paint, before any summary exists, shows the right rows. Two copies
+  // drift the moment one is edited, and the card would then offer an engine
+  // the host refuses, or hide one it accepts. This reads both literals out of
+  // the shipped files and holds them equal.
+  const literal = (source: string, name: string): string[] => {
+    const match = new RegExp(`\\b${name}\\s*=\\s*\\[([\\s\\S]*?)\\]`).exec(source);
+    if (!match) {
+      throw new Error(`no ${name} list in the shipped file`);
+    }
+    return [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]);
+  };
+  const host = fs.readFileSync(new URL('../dsh/index.js', import.meta.url), 'utf-8');
+  const card = fs.readFileSync(new URL('../dsh/client.js', import.meta.url), 'utf-8');
+
+  it('lists the same engines in the same order', () => {
+    expect(literal(card, 'ENGINES')).toEqual(literal(host, 'CARD_ENGINES'));
+  });
+
+  it('agrees on which engines need no key', () => {
+    expect(literal(card, 'KEYLESS_ENGINES')).toEqual(literal(host, 'KEYLESS_ENGINES'));
   });
 });

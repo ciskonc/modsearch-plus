@@ -656,6 +656,15 @@ const KEYED_ENGINES = [
   'zhipu',
 ];
 /**
+ * The engines that search with no key and no signup. The card used to carry
+ * its own copy of this list (and of CARD_ENGINES); two lists that must agree
+ * drift the first time one of them is edited, so the summary now hands the
+ * card both and the card's copy is only the fallback for before the summary
+ * arrives. A contract test in src/dshPlugin.test.ts pins the two sources
+ * together.
+ */
+const KEYLESS_ENGINES = ['firecrawl', 'keenable', 'youcom'];
+/**
  * Engines whose only role is X search. The probe asks each engine through its
  * own source: a social-only engine answers no web query, so probing it with
  * `--source web` failed every run and the traffic light reported a confusing
@@ -890,6 +899,10 @@ function engineSummary(config = readModsearchConfig(), env = process.env) {
     engine: canonicalEngine(config.engine),
     engines,
     keyed: KEYED_ENGINES,
+    // The card's two engine lists come from here too, so the card and the host
+    // can never disagree about which engines exist or which are keyless.
+    cardEngines: CARD_ENGINES,
+    keyless: KEYLESS_ENGINES,
     models: MODEL_ENGINES,
     ai: aiSettingsOf(config),
     // The last real outcome per engine, straight from the state file: this is
@@ -1412,7 +1425,8 @@ function registerConfigRoute(ctx) {
   // The traffic-light probe: one real search per requested engine, through
   // the CLI (which records health as any run does), so the card's lights come
   // from evidence rather than optimism. This genuinely bills every engine it
-  // probes — the card confirms with the user before calling.
+  // probes — the card confirms with the user before calling, and the body must
+  // name the engines (an empty list is a 400, never "all of them").
   const probe = {
     name: 'modsearch-probe',
     kind: 'exact',
@@ -1450,7 +1464,21 @@ function registerConfigRoute(ctx) {
               .map((name) => canonicalEngine(typeof name === 'string' ? name : ''))
               .filter((name) => CARD_ENGINES.includes(name) && name !== 'local')
           : [];
-        const names = [...new Set(requested.length > 0 ? requested : KEYED_ENGINES)].slice(0, 10);
+        // An empty list is refused rather than widened to every keyed engine.
+        // The default used to be "all seven", so a mistyped body (or no body
+        // at all) spent real quota on engines nobody asked about; a caller
+        // that means every engine names every engine. The cross-site check
+        // above keeps a browser page from reaching here at all, so the only
+        // callers are this card and a local script, and both can spell the
+        // list out.
+        if (requested.length === 0) {
+          send(400, {
+            error:
+              'engines list required: name the engines to probe, e.g. {"engines":["tavily"]}',
+          });
+          return;
+        }
+        const names = [...new Set(requested)].slice(0, 10);
         const probeQuery =
           typeof body?.query === 'string' && body.query.trim() !== ''
             ? body.query.trim().slice(0, 200)

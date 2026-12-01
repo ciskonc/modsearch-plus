@@ -18,7 +18,7 @@ import { buildCooldownController, clearAllCooldowns, currentStatePath } from './
 import { formatDoctorReport, runDoctor } from './doctor.ts';
 import { findEngine, listEngines } from './providers/index.ts';
 import { MAX_RESULTS_CEILING } from './providers/limits.ts';
-import { runSearch } from './search.ts';
+import { isSourceRunError, runSearch, unavailableEnvelope } from './search.ts';
 import { waitForPendingKills } from './subprocess.ts';
 import { readSecret } from './util/secretInput.ts';
 
@@ -159,8 +159,8 @@ program
       // A fetch whose only source came back as an HTTP error page or an empty
       // shell (status "unavailable") must not exit 0: scripts and agents gate
       // on the exit code. Same for a run where nothing at all answered — the
-      // serial path throws (exit 1), so the envelope paths must match. A
-      // search with at least one answering source still exits 0.
+      // serial path exits 1 too, with its envelope below. A search with at
+      // least one answering source still exits 0.
       const anyUnavailable = result.results.some((entry) => entry.status === 'unavailable');
       const allUnavailable = result.results.length > 0 && result.results.every((entry) => entry.status === 'unavailable');
       if (allUnavailable || (result.mode === 'fetch' && anyUnavailable)) {
@@ -168,6 +168,24 @@ program
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // A serial run whose one source ran out of engines used to leave stdout
+      // empty and say why on stderr only — while the same failure under
+      // --parallel answered with a JSON envelope. A caller that parses stdout
+      // saw "no output" for one and `{status: "unavailable"}` for the other.
+      // The envelope now goes out on both paths; the error text still leads on
+      // stderr, and the exit code stays 1 either way.
+      if (isSourceRunError(error)) {
+        const envelope = unavailableEnvelope(
+          {
+            mode: options.url ? 'fetch' : 'search',
+            query: options.query ?? null,
+            url: options.url ?? null,
+            source: options.source?.[0] ?? 'web',
+          },
+          error,
+        );
+        await writeFully(process.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
+      }
       // The engine roster belongs on engine problems only: appending it to a
       // bad --max-results read as advice nobody asked for.
       const lines = /engine/i.test(message) && !message.includes('Known engines')

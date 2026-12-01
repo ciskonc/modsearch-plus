@@ -28,6 +28,12 @@ interface Card {
   savePayload: (summary: unknown, draft: unknown) => Record<string, unknown>;
   secretFieldProps: () => Record<string, unknown>;
   ConfigCard: (react: unknown, ui: unknown, localeRef?: unknown) => () => unknown;
+  enginesOf: (summary: unknown) => string[];
+  keylessOf: (summary: unknown) => string[];
+  chainOrder: (summary: unknown) => string[];
+  chainEngines: (summary: unknown) => string[];
+  notReadyEngines: (summary: unknown) => string[];
+  readinessReason: (summary: unknown, engine: string) => string;
 }
 
 interface Definition {
@@ -46,6 +52,8 @@ function evaluate(globals: {
   fetch?: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown>;
   getComputedStyle?: (elt: unknown) => { color?: string };
   matchMedia?: (query: string) => { matches: boolean };
+  /** What window.confirm answers; the browser default of "cancel" is `false`. */
+  confirm?: () => boolean;
 }): Definition {
   let loaded: Definition | undefined;
   const windowStub = {
@@ -54,6 +62,7 @@ function evaluate(globals: {
         loaded = definition;
       },
     },
+    confirm: globals.confirm ?? (() => false),
   };
   const documentStub = {
     addEventListener: () => {},
@@ -527,7 +536,15 @@ interface Rendered {
   card: Card;
   draft: CardDraft;
   nodes: Node[];
+  /** The card's notes to the reader, in the order it set them. */
+  notes: string[];
   chain: ChainRow[];
+  /** The read-only rows after the live ones: engines not ready on this machine. */
+  notReady: Array<{ engine: string; badge: string; title: unknown; text: string }>;
+  /** Every button on the card: its accessible name, text, disabled state, handler. */
+  buttons: Array<{ label: unknown; text: string; disabled: unknown; onClick: () => void }>;
+  /** Every select's explicit aria-label, in document order. */
+  selectLabels: unknown[];
   options: Array<{ value: unknown; label: string }>;
   texts: string[];
 }
@@ -554,12 +571,17 @@ function render(
   probes?: {
     getComputedStyle?: (elt: unknown) => { color?: string };
     matchMedia?: (query: string) => { matches: boolean };
+    fetch?: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown>;
+    confirm?: () => boolean;
   },
 ): Rendered {
   const card = evaluate({ lang, ...probes }).factory(() => ({})).__card;
   const draft = card.nextDraft(summary, String(summary.engine ?? ''));
-  const states = [true, summary, draft, ''];
+  // open, summary, draft, note, probe — the card's five useState slots, in
+  // order of first call; the probe label is empty when nothing is in flight.
+  const states = [true, summary, draft, '', ''];
   const built: Node[] = [];
+  const notes: string[] = [];
   let index = 0;
   const react = {
     createElement: (type: unknown, props: Record<string, unknown>, ...kids: unknown[]) => {
@@ -567,7 +589,18 @@ function render(
       built.push(node);
       return node;
     },
-    useState: () => [states[index++ % states.length], () => {}],
+    useState: () => {
+      const slot = index++ % states.length;
+      return [
+        states[slot],
+        (value: unknown) => {
+          // Whatever the card last said to the reader, in the order it said it.
+          if (slot === 3) {
+            notes.push(String(value));
+          }
+        },
+      ];
+    },
     useEffect: () => {},
     useCallback: (fn: unknown) => fn,
   };
@@ -580,6 +613,7 @@ function render(
   return {
     card,
     draft,
+    notes,
     nodes: built,
     chain: built
       .filter(
@@ -621,6 +655,38 @@ function render(
           text: textOf(node.kids),
         };
       }),
+    notReady: built
+      .filter((node) => node.type === 'div' && node.props['data-ready'] === 'false')
+      .map((node) => {
+        // The badge sits inside the span that names the engine, one level down.
+        let badge: Node | undefined;
+        const walk = (value: unknown) => {
+          if (isNode(value)) {
+            if (value.props['data-role'] === 'not-ready-badge') {
+              badge = value;
+            }
+            value.kids.forEach(walk);
+          }
+        };
+        walk(node);
+        return {
+          engine: String(node.props['data-engine']),
+          badge: badge ? textOf(badge.kids) : '',
+          title: badge?.props.title,
+          text: textOf(node.kids),
+        };
+      }),
+    buttons: built
+      .filter((node) => node.type === 'button')
+      .map((node) => ({
+        label: node.props['aria-label'],
+        text: textOf(node.kids),
+        disabled: node.props.disabled,
+        onClick: node.props.onClick as () => void,
+      })),
+    selectLabels: built
+      .filter((node) => node.type === 'select')
+      .map((node) => node.props['aria-label']),
     options: (() => {
       // Two selects render (GLM channel, preference); select kids arrive as
       // one nested array (h passes the mapped options unspread), so walk
@@ -676,10 +742,12 @@ const READINESS = [
 ];
 
 describe('the automatic engine chain lists what this machine can actually search with', () => {
-  // The chain is a set of checkboxes, one per search engine the machine is
-  // ready to run. An engine doctor cannot run here is not a row the user can
-  // act on, so it is left out entirely rather than shown greyed with a reason
-  // beside it, and so is `local`, which fetches pages and never searches.
+  // The chain's live rows are checkboxes, one per search engine the machine is
+  // ready to run, in priority order. An engine doctor says cannot run here
+  // gets a read-only row after them — no ticks, no arrows, a badge with
+  // doctor's reason — because an engine missing from the card reads as "not
+  // supported" and a fix to how it is probed is then invisible. `local`, which
+  // fetches pages and never searches, has no row at all.
 
   it('lays the chain out as one column, so priority reads top to bottom', () => {
     // A wrapped row of pills hides the order: the reader counts rows to learn
@@ -797,28 +865,81 @@ describe('the automatic engine chain lists what this machine can actually search
     expect(nextDraft(saved, 'tavily').order).toEqual(['exa', 'tavily']);
   });
 
-  it('drops the engines doctor cannot run here, and says nothing about status', () => {
+  it('keeps the engines doctor cannot run here as read-only rows after the live ones', () => {
     const view = render({ ...SUMMARY, readiness: READINESS });
     expect(view.chain.map((row) => row.label)).toEqual(['tavily', 'firecrawl']);
-    // Scanned as substrings, not compared whole: a row reading "tavily ready"
+    // The live rows say nothing about status: a row reading "tavily ready"
     // passes an exact-match check for "ready" and still shows the word.
     expect(view.chain.map((row) => row.label).join(' ')).not.toMatch(
       /ready|not installed|API key|keyless/i,
     );
+    // Every engine the doctor named and refused is still on the card, in the
+    // chain's order, after the live rows — and `local` is not among them,
+    // since it is not a search engine. A machine without grok-cli used to show
+    // no grok-cli row at all, so a fix to how grok-cli is probed could not be
+    // seen where it mattered.
+    expect(view.notReady.map((row) => row.engine)).toEqual([
+      'antigravity-cli',
+      'exa',
+      'grok-cli',
+    ]);
+    expect(view.notReady.map((row) => row.badge)).toEqual([
+      'not ready here',
+      'not ready here',
+      'not ready here',
+    ]);
+    // A read-only row carries no control: no tick, no arrow, no handle, no
+    // light. It is a statement, not a decision.
+    for (const row of view.notReady) {
+      const node = view.nodes.find(
+        (candidate) =>
+          candidate.type === 'div' && candidate.props['data-engine'] === row.engine,
+      ) as Node;
+      const controls: Node[] = [];
+      const walk = (value: unknown) => {
+        if (isNode(value)) {
+          if (
+            ['checkbox', 'button'].includes(String(value.props.type)) ||
+            value.props.role === 'img'
+          ) {
+            controls.push(value);
+          }
+          value.kids.forEach(walk);
+        }
+      };
+      walk(node);
+      expect(controls).toEqual([]);
+      expect(node.props.draggable).toBeUndefined();
+    }
   });
 
-  it('never carries a doctor reason back in as a tooltip', () => {
-    // The reasons are English strings from the CLI, and the row said its piece
-    // by existing. A title attribute would put untranslated status text back on
-    // a card that just took it off.
+  it('lists no not-ready row before the doctor has answered', () => {
+    // Without doctor's answer every engine is a live row, so there is nothing
+    // to put in a read-only row; the section's note says the answer is missing.
+    const view = render(SUMMARY);
+    expect(view.notReady).toEqual([]);
+    expect(view.chain).toHaveLength(10);
+  });
+
+  it('carries the doctor reason only on the not-ready badge, never on a live row', () => {
+    // The reasons are English strings from the CLI. A live row said its piece
+    // by existing and keeps saying only that: its one title is its light's
+    // verdict. A not-ready row exists to answer "why is this engine not
+    // answering", and the honest answer is doctor's own words on the badge's
+    // title, untranslated like every server error.
     const view = render({ ...SUMMARY, readiness: READINESS });
     expect(view.chain.map((row) => row.title)).toEqual([
     expect.stringContaining('never called'),
     expect.stringContaining('never called'),
   ]);
     expect(view.chain.map((row) => row.title).join(' ')).not.toContain('API key present');
-    // The only titles on the card are the traffic lights' health verdicts; a
-    // doctor reason never travels into any tooltip.
+    expect(view.notReady.map((row) => row.title)).toEqual([
+      'binary "agy" not found',
+      'no API key',
+      'binary "grok" not found',
+    ]);
+    // The ready engine's reason is the one that must travel nowhere: it
+    // describes an engine that is already on the card as a live row.
     expect(
       view.nodes.some(
         (node) =>
@@ -832,6 +953,149 @@ describe('the automatic engine chain lists what this machine can actually search
     // among the search engines would only invite a decision that does nothing.
     const view = render({ ...SUMMARY, readiness: READINESS });
     expect(view.chain.map((row) => row.label).join(' ')).not.toContain('local');
+  });
+
+  describe('the probe buttons', () => {
+    type Call = { url: string; method: string | undefined; body: unknown };
+    type Reply = () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+    const ok: Reply = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ results: [], health: {} }),
+    });
+    function mount(reply: Reply, confirmed = true): { view: Rendered; calls: Call[] } {
+      const calls: Call[] = [];
+      const view = render({ ...SUMMARY, readiness: READINESS }, 'en', {
+        confirm: () => confirmed,
+        fetch: (url, init) => {
+          calls.push({
+            url,
+            method: init?.method,
+            body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+          });
+          return reply();
+        },
+      });
+      return { view, calls };
+    }
+    function buttonFor(view: Rendered, label: string): Rendered['buttons'][number] {
+      const button = view.buttons.find((entry) => entry.label === label);
+      if (!button) {
+        throw new Error(`no button labelled ${label}`);
+      }
+      return button;
+    }
+
+    it('puts a test button on every live row and one for the whole chain', () => {
+      // The chain-level button probes every enabled engine at once, paid ones
+      // included. A reader who only wants to know why one light is red had no
+      // way to ask about that one engine, and so either paid for the whole
+      // chain or asked nothing.
+      const { view } = mount(ok);
+      expect(view.buttons.map((entry) => entry.label)).toEqual(
+        expect.arrayContaining(['tavily test', 'firecrawl test']),
+      );
+      expect(buttonFor(view, 'tavily test').text).toBe('test');
+      expect(view.buttons.some((entry) => entry.text === 'Test now')).toBe(true);
+      // A read-only row has nothing to test: that engine cannot run here.
+      expect(view.buttons.map((entry) => entry.label)).not.toContain('exa test');
+    });
+
+    it('asks before it calls, and names only its own engine', async () => {
+      // One row's button is a real search on that one engine, billed like any
+      // other, so it is confirmed like the chain-level one — and the request
+      // names exactly that engine, never its neighbours.
+      const declined = mount(ok, false);
+      buttonFor(declined.view, 'tavily test').onClick();
+      await settle();
+      expect(declined.calls).toEqual([]);
+
+      const accepted = mount(ok);
+      buttonFor(accepted.view, 'tavily test').onClick();
+      await settle();
+      expect(accepted.calls).toEqual([
+        { url: '/modsearch/probe', method: 'POST', body: { engines: ['tavily'] } },
+      ]);
+    });
+
+    it('sends the chain’s enabled engines when the whole chain is tested', async () => {
+      const { view, calls } = mount(ok);
+      view.buttons.find((entry) => entry.text === 'Test now')?.onClick();
+      await settle();
+      expect(calls).toEqual([
+        { url: '/modsearch/probe', method: 'POST', body: { engines: ['tavily', 'firecrawl'] } },
+      ]);
+    });
+
+    it('says the lights were updated when the probe succeeds', async () => {
+      // The lights move, but a reader who is not looking at them — or cannot
+      // see them — had no word that anything happened.
+      const { view } = mount(ok);
+      buttonFor(view, 'tavily test').onClick();
+      await settle();
+      expect(view.notes.at(-1)).toBe('lights updated');
+    });
+
+    it('says the test failed, with the server’s words, when it fails', async () => {
+      const said = mount(async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'Every engine for the x source failed.' }),
+      }));
+      buttonFor(said.view, 'tavily test').onClick();
+      await settle();
+      expect(said.view.notes.at(-1)).toBe('Every engine for the x source failed.');
+
+      // A failure with no words of its own is still a failed test. It used to
+      // fall back to "save failed", which was false: nothing was saved.
+      const silent = mount(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+      buttonFor(silent.view, 'tavily test').onClick();
+      await settle();
+      expect(silent.view.notes.at(-1)).toBe('test failed');
+    });
+  });
+
+  describe('the card’s own picture of the engines', () => {
+    it('takes the engine list from the host, and keeps its own only until the host answers', () => {
+      // Two lists that have to agree — the host's card engines and the card's —
+      // were two literals in two files. Now the host states its list in the
+      // summary and the card reads it; the literal is what the card shows
+      // before the first summary lands.
+      const view = render(SUMMARY);
+      expect(view.card.enginesOf({ cardEngines: ['zhipu', 'local'] })).toEqual(['zhipu', 'local']);
+      expect(view.card.keylessOf({ keyless: ['keenable'] })).toEqual(['keenable']);
+      const before = render({ ...SUMMARY, cardEngines: undefined, keyless: undefined });
+      expect(view.card.enginesOf({})).toEqual(
+        view.card.chainOrder({ readiness: [] }).concat('local'),
+      );
+      expect(before.card.chainOrder({ cardEngines: ['zhipu', 'local'], readiness: [] })).toEqual([
+        'zhipu',
+      ]);
+      expect(view.card.chainOrder({ cardEngines: ['zhipu', 'local'], readiness: [] })).toEqual([
+        'zhipu',
+      ]);
+    });
+
+    it('names the preferred-engine select for assistive technology', () => {
+      // A select with no accessible name is announced as "popup button" and
+      // nothing else; its meaning lived only in the text next to it.
+      const view = render(SUMMARY);
+      expect(view.selectLabels).toContain('Preferred engine');
+    });
+
+    it('keeps the whole of a red light’s reason, up to what the host sends', async () => {
+      // The host clips a probe error at 300 characters. The card clipped at
+      // 140, so the end of a real diagnostic — the part that names the fix —
+      // was cut twice.
+      const error = `${'x'.repeat(200)} Fix: modsearch config set firecrawl.apiKey <key>`;
+      const view = render({
+        ...SUMMARY,
+        readiness: READINESS,
+        health: { firecrawl: { ok: false, error, at: '2026-12-01T00:00:00Z' } },
+      });
+      const row = view.chain.find((entry) => entry.label === 'firecrawl');
+      expect(String(row?.title)).toContain('Fix: modsearch config set firecrawl.apiKey <key>');
+    });
   });
 
   it('marks grok-cli as the one that only searches X, where a reader hears it', () => {
@@ -1051,7 +1315,7 @@ describe('a save re-reads what the machine can do now', () => {
       useState: () => {
         const slot = index++;
         return [
-          [true, SUMMARY, draft, ''][slot],
+          [true, SUMMARY, draft, '', ''][slot],
           (value: unknown) => {
             if (slot === 3) {
               notes.push(String(value));
@@ -1242,7 +1506,9 @@ describe('a failed load or save speaks the reader’s language', () => {
       useState: () => {
         const slot = index++;
         return [
-          options.states[slot],
+          // The probe label (slot 4) defaults to "nothing in flight"; the
+          // states below name only the four slots they are about.
+          slot === 4 ? (options.states[4] ?? '') : options.states[slot],
           (value: unknown) => {
             // The note is the fourth useState, after open, summary and draft.
             if (slot === 3) {

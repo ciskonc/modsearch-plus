@@ -92,14 +92,24 @@ function acceptWrite(...args: unknown[]): boolean {
 }
 
 describe('search flags', () => {
-  async function runCli(args: string[], pendingKills: Promise<void> = Promise.resolve()) {
-    const runSearch = vi.fn(async () => ({ mode: 'search', results: [], meta: {} }));
-    vi.doMock('./search.ts', () => ({ runSearch }));
+  async function runCli(
+    args: string[],
+    pendingKills: Promise<void> = Promise.resolve(),
+    search: () => Promise<unknown> = async () => ({ mode: 'search', results: [], meta: {} }),
+  ) {
+    const runSearch = vi.fn(search);
+    // Only `runSearch` is replaced: the CLI's failure envelope is built from
+    // the real `SourceRunError` and `unavailableEnvelope`, so the serial
+    // failure test below exercises the same code a real run does.
+    vi.doMock('./search.ts', async () => ({
+      ...(await vi.importActual<typeof import('./search.ts')>('./search.ts')),
+      runSearch,
+    }));
     const waitForPendingKills = vi.fn(() => pendingKills);
     vi.doMock('./subprocess.ts', () => ({ waitForPendingKills }));
     ({ restore: restoreHome } = withTempHome());
     process.argv = [process.execPath, '/package/dist/main.js', ...args];
-    vi.spyOn(process.stdout, 'write').mockImplementation(acceptWrite);
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(acceptWrite);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(acceptWrite);
     const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
     // The entry awaits the whole action at top level, pending kills included,
@@ -114,7 +124,7 @@ describe('search flags', () => {
       // the suite runs in parallel, and a slow start is not a broken flag.
       { timeout: 15_000, interval: 50 },
     );
-    return { runSearch, stderr, exit, waitForPendingKills, loading };
+    return { runSearch, stdout, stderr, exit, waitForPendingKills, loading };
   }
 
   afterEach(() => {
@@ -182,6 +192,59 @@ describe('search flags', () => {
     expect(runSearch).not.toHaveBeenCalled();
     expect(String(stderr.mock.calls.map((call) => call[0]).join(''))).toContain(
       'Invalid --deadline',
+    );
+  });
+
+  it('answers a serial run that ran out of engines with the JSON envelope beside its error', async () => {
+    // The parallel and multi-source paths answer "nothing answered" as a
+    // result with status "unavailable"; the serial path used to throw and
+    // leave stdout empty, so a caller parsing stdout saw "no output" for one
+    // and an envelope for the other. The error text still leads on stderr and
+    // the exit code stays 1.
+    const { SourceRunError } = await vi.importActual<typeof import('./search.ts')>('./search.ts');
+    const failure = new SourceRunError('Every engine for the web source failed.\n  - tavily: 401', [
+      { engine: 'tavily', ok: false, error: '401', durationSeconds: 0.2 },
+    ]);
+    const { stdout, stderr, loading } = await runCli(
+      ['-q', 'anything'],
+      Promise.resolve(),
+      async () => {
+        throw failure;
+      },
+    );
+    await loading;
+    const out = String(stdout.mock.calls.map((call) => call[0]).join(''));
+    const envelope = JSON.parse(out) as {
+      mode: string;
+      query: string;
+      results: Array<{ source: string; status: string; engine: string | null; warnings: string[] }>;
+    };
+    expect(envelope.mode).toBe('search');
+    expect(envelope.query).toBe('anything');
+    expect(envelope.results).toHaveLength(1);
+    expect(envelope.results[0]).toMatchObject({
+      source: 'web',
+      status: 'unavailable',
+      engine: null,
+      warnings: ['Every engine for the web source failed.\n  - tavily: 401'],
+    });
+    expect(String(stderr.mock.calls.map((call) => call[0]).join(''))).toContain(
+      'Error: Every engine for the web source failed.',
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('prints no envelope for a failure that is not an engine failure', async () => {
+    // A bad flag or a config problem is the CLI's own error, not a source's
+    // result: stdout stays empty so a caller does not parse a result that
+    // never existed.
+    const { stdout, stderr, loading } = await runCli(['-q', 'anything'], Promise.resolve(), async () => {
+      throw new Error('Invalid --max-results: "abc" is not a number');
+    });
+    await loading;
+    expect(String(stdout.mock.calls.map((call) => call[0]).join(''))).toBe('');
+    expect(String(stderr.mock.calls.map((call) => call[0]).join(''))).toContain(
+      'Error: Invalid --max-results',
     );
   });
 });

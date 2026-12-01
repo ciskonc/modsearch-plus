@@ -22,7 +22,10 @@ window.__ModuleLoader__.load({
     var exports = module.exports;
 
     // The engines the card offers, in the order the docs introduce them. The
-    // host half carries the same list; both sides name what they show.
+    // host half sends the same list with every summary (`cardEngines`,
+    // `keyless`), and the card reads it from there; these literals are the
+    // fallback for the first paint, before a summary exists. A contract test
+    // in src/dshPlugin.test.ts pins the two sources together.
     var ENGINES = [
       'antigravity-cli',
       'tavily',
@@ -40,10 +43,27 @@ window.__ModuleLoader__.load({
     // Engines that search with no key and no signup.
     var KEYLESS_ENGINES = ['firecrawl', 'keenable', 'youcom'];
 
+    /** The engine list in force: the summary's, or the built-in one. */
+    function enginesOf(summary) {
+      var list = summary && Array.isArray(summary.cardEngines) ? summary.cardEngines : null;
+      return list && list.length > 0 ? list : ENGINES;
+    }
+
+    /** The keyless list in force: the summary's, or the built-in one. */
+    function keylessOf(summary) {
+      var list = summary && Array.isArray(summary.keyless) ? summary.keyless : null;
+      return list && list.length > 0 ? list : KEYLESS_ENGINES;
+    }
+
     // The chain is a row of search engines, so the page fetcher is not in it.
     // `local` reads a URL it is handed and searches for nothing, and a tickbox
     // among these would invite a decision that changes no search.
-    var CHAIN_ENGINES = ENGINES.filter((name) => name !== 'local');
+    function chainList(summary) {
+      return enginesOf(summary).filter(function (name) {
+        return name !== 'local';
+      });
+    }
+    var CHAIN_ENGINES = chainList(null);
 
     // The Plugins page dispatches a bundle's configuration by the bundle's
     // profile package name (pkg.name). The profile installs this fork as
@@ -73,6 +93,13 @@ window.__ModuleLoader__.load({
         probeConfirm:
           'Run one real search on every enabled engine to refresh the lights? Each engine is really called and may bill (paid engines included).',
         probing: 'Probing…',
+        // The per-row probe: the same real search, one engine, so a light can
+        // be refreshed without spending the whole chain's quota.
+        probeOne: 'test',
+        probeOneConfirm:
+          'Run one real search on {engine} to refresh its light? It is really called and may bill.',
+        probeDone: 'lights updated',
+        probeFailed: 'test failed',
         parallel: 'P',
         parallelTick: 'P',
         failoverTick: 'failover',
@@ -113,9 +140,15 @@ window.__ModuleLoader__.load({
         envNote:
           'This key comes from an environment variable, which overrides the config file. Clear the variable to let a saved key take effect.',
         autoTitle: 'Automatic engine chain',
-        autoHint: 'Two ticks per engine: parallel set and failover chain. Only engines ready here are listed.',
+        autoHint:
+          'Two ticks per engine: parallel set and failover chain. Engines this machine cannot run yet are listed read-only at the end, so their status is on screen.',
         autoUnknown: 'Engine status is unavailable right now, so every engine is listed.',
         autoEmpty: 'No engine is ready on this machine yet.',
+        // The read-only row's badge: the engine is in the chain's order but
+        // cannot run here (no binary, no key, no sign-in). Its title carries
+        // the doctor's own reason — a diagnosis, left untranslated like every
+        // server message — so the gap is a hover away instead of a missing row.
+        notReady: 'not ready here',
         // Two engine-specific asides, each rendered by a branch of its own so
         // either can be dropped without touching the rest of the card.
         socialOnly: 'X search only',
@@ -146,6 +179,10 @@ window.__ModuleLoader__.load({
         probeConfirm:
           '对每个已启用的引擎各执行一次真实搜索来刷新状态灯？每个引擎都会被真实调用，付费引擎会产生实际费用。',
         probing: '测试中…',
+        probeOne: '测试',
+        probeOneConfirm: '对 {engine} 执行一次真实搜索来刷新状态灯？会真实调用，付费引擎会产生实际费用。',
+        probeDone: '状态灯已刷新',
+        probeFailed: '测试失败',
         parallel: '并',
         parallelTick: '并',
         failoverTick: '故障转移',
@@ -179,9 +216,11 @@ window.__ModuleLoader__.load({
         youcomNote: '走 You.com 免注册免费额度（每个 IP 每天 100 次），无需密钥和接口地址。',
         envNote: '该密钥来自环境变量，环境变量优先于配置文件。清掉变量后保存的密钥才会生效。',
         autoTitle: '自动引擎链',
-        autoHint: '每行两个勾：左边参与并行，右边参与故障转移。这里只列出本机已就绪的引擎。',
+        autoHint:
+          '每行两个勾：左边参与并行，右边参与故障转移。本机暂时跑不了的引擎以只读行列在末尾，状态一眼可见。',
         autoUnknown: '暂时读不到引擎状态，所以列出全部引擎。',
         autoEmpty: '本机暂无就绪的引擎。',
+        notReady: '本机未就绪',
         socialOnly: '仅 X 搜索',
         keylessTier: '默认使用免注册的免费额度，填入密钥可提高配额。',
         noKey: '未配置密钥',
@@ -405,9 +444,9 @@ window.__ModuleLoader__.load({
      */
     function preferable(summary, draft) {
       if (summary.engine === 'local' || draft.engine === 'local') {
-        return ENGINES;
+        return enginesOf(summary);
       }
-      return CHAIN_ENGINES;
+      return chainList(summary);
     }
 
     /**
@@ -436,21 +475,22 @@ window.__ModuleLoader__.load({
      */
     function chainOrder(summary) {
       var probes = Array.isArray(summary.readiness) ? summary.readiness : null;
+      var list = chainList(summary);
       if (probes === null) {
-        return CHAIN_ENGINES.slice();
+        return list.slice();
       }
       var seen = {};
       var order = [];
       probes.forEach(function (entry) {
         var name = canonicalChainName(entry && entry.engine);
-        if (!name || seen[name] || CHAIN_ENGINES.indexOf(name) < 0) {
+        if (!name || seen[name] || list.indexOf(name) < 0) {
           return;
         }
         seen[name] = true;
         order.push(name);
       });
       // Engines the doctor did not mention still belong to the chain.
-      CHAIN_ENGINES.forEach(function (name) {
+      list.forEach(function (name) {
         if (!seen[name]) {
           order.push(name);
         }
@@ -463,18 +503,67 @@ window.__ModuleLoader__.load({
      * in the chain order.
      */
     function chainEngines(summary) {
-      var probes = Array.isArray(summary.readiness) ? summary.readiness : null;
-      if (probes === null) {
-        return chainOrder(summary);
+      var order = chainOrder(summary);
+      // Before doctor's answer arrives every engine is listed: the chain is
+      // what the machine may search with, and the answer decides the subset.
+      if (!Array.isArray(summary && summary.readiness)) {
+        return order;
       }
-      var ready = {};
+      return order.filter(function (name) {
+        return readinessOf(summary, name) === true;
+      });
+    }
+
+    /** Doctor's verdict for one engine: true, false, or null when unknown. */
+    function readinessOf(summary, name) {
+      var probes = Array.isArray(summary && summary.readiness) ? summary.readiness : null;
+      if (probes === null) {
+        return null;
+      }
+      var found = null;
       probes.forEach(function (entry) {
-        if (entry && entry.ready === true) {
-          ready[canonicalChainName(entry.engine)] = true;
+        if (entry && canonicalChainName(entry.engine) === name) {
+          found = entry.ready === true;
         }
       });
+      return found;
+    }
+
+    /**
+     * Doctor's own reason for an engine, when it gave one. Only the read-only
+     * row (an engine not ready here) shows it: a ready row's status is its
+     * presence, and the light's title is the last real call.
+     */
+    function readinessReason(summary, name) {
+      var probes = Array.isArray(summary && summary.readiness) ? summary.readiness : null;
+      if (probes === null) {
+        return '';
+      }
+      var reason = '';
+      probes.forEach(function (entry) {
+        if (entry && canonicalChainName(entry.engine) === name && typeof entry.reason === 'string') {
+          reason = entry.reason;
+        }
+      });
+      return reason;
+    }
+
+    /**
+     * The engines in the chain's order that doctor refused, with a reason.
+     * They get a read-only row after the live ones — no ticks, no arrows, no
+     * drag — so the user sees the engine is in the chain and why it is not
+     * answering, which the live rows alone never said. A machine without
+     * grok-cli used to show no grok-cli row at all, so a fix to how grok-cli
+     * is probed was invisible exactly where it mattered. Only a verdict of
+     * "not ready" makes the list: an engine doctor did not mention has no
+     * reason to show and stays a live row, as before.
+     */
+    function notReadyEngines(summary) {
+      if (!Array.isArray(summary && summary.readiness)) {
+        return [];
+      }
       return chainOrder(summary).filter(function (name) {
-        return ready[name] === true;
+        return readinessOf(summary, name) === false;
       });
     }
 
@@ -889,6 +978,9 @@ window.__ModuleLoader__.load({
             // its row: unticking it is not a reason to take the tickbox away,
             // and dsh web users have no terminal to undo that with.
             const chain = chainEngines(summary);
+            // The engines in the chain's order that cannot run here yet: a
+            // read-only row each, after the live ones (see notReadyEngines).
+            const notReady = notReadyEngines(summary);
             // The same list savePayload measures, so the buttons can never
             // light up over a change no save would carry.
             // The ordering as the card shows it, which is what a save would
@@ -963,6 +1055,46 @@ window.__ModuleLoader__.load({
             // a drag starts. Keyboard users keep the arrow buttons; everything
             // else in the row (ticks, selects) stays click-through because the
             // drag arm is the handle alone.
+            // One probe request for the named engines, confirmed first: each
+            // engine is really called and may bill. The footer then says which
+            // way it went — "lights updated" on success (the lights themselves
+            // may not move: an engine that was green and is still green looks
+            // unchanged), and "test failed" with the server's own words on
+            // failure. The old failure text was the save button's "save
+            // failed", which sent the user looking at a save that never ran.
+            // `label` is what the triggering button shows while the request
+            // is in flight: the chain-wide button says "Probing…", a row's
+            // own button says so only on that row.
+            const probe = (engines, confirmText, label) => {
+              if (!window.confirm(confirmText)) {
+                return;
+              }
+              setProbe(label);
+              fetch('/modsearch/probe', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ engines }),
+              })
+                .then((r) =>
+                  r.json().then((body) => {
+                    if (!r.ok) {
+                      throw new Error(body.error || '');
+                    }
+                    return body;
+                  }),
+                )
+                .then((body) => {
+                  setProbe('');
+                  summaryState[1](
+                    Object.assign({}, summary, { health: body.health ?? {} }),
+                  );
+                  noteState[1](t.probeDone);
+                })
+                .catch((error) => {
+                  setProbe('');
+                  noteState[1](noteFrom(error, t.probeFailed));
+                });
+            };
             const move = (name, delta) => {
               const current = Array.isArray(draft.order) ? draft.order.slice() : chain.slice();
               const at = current.indexOf(name);
@@ -1015,15 +1147,17 @@ window.__ModuleLoader__.load({
                 (record
                   ? record.ok
                     ? t.trafficGreen
-                    : `${t.trafficRed}${record.error ? `: ${clipText(record.error, 140)}` : ''}`
+                    : `${t.trafficRed}${record.error ? `: ${clipText(record.error, 300)}` : ''}`
                   : t.trafficGrey) + (record?.at ? ` · ${record.at}` : '');
               // An engine that eats a key and has none reads as ready to the
               // eye — the row sits in the chain like every configured one. The
               // badge names the gap: this engine will fail over away until a
               // key is set. Keyless engines (and the CLI tools, which take no
-              // key) never wear it.
+              // key) never wear it. The clip matches the host's own: the probe
+              // route cuts an engine's error at 300, so a longer clip here
+              // would only ever show padding.
               const missingKey =
-                KEYLESS_ENGINES.indexOf(name) < 0 &&
+                keylessOf(summary).indexOf(name) < 0 &&
                 name !== 'local' &&
                 name !== 'antigravity-cli' &&
                 name !== 'grok-cli' &&
@@ -1192,6 +1326,28 @@ window.__ModuleLoader__.load({
                     background: color, display: 'inline-block',
                   },
                 }),
+                // One engine, one real search: the row's own probe, so a
+                // light can be refreshed without the whole chain's quota. The
+                // chain-wide button below stays for a full sweep.
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    'aria-label': `${name} ${t.probeOne}`,
+                    title: t.probeOne,
+                    disabled: probeValue !== '',
+                    onClick: () => probe([name], t.probeOneConfirm.replace('{engine}', name), name),
+                    style: {
+                      appearance: 'none', font: 'inherit', fontSize: '10px', lineHeight: '14px',
+                      cursor: 'pointer',
+                      border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.35))',
+                      borderRadius: '6px', padding: '0 5px', background: 'none',
+                      color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                      flex: 'none',
+                    },
+                  },
+                  probeValue === name ? t.probing : t.probeOne,
+                ),
                 h(
                   'span',
                   { style: { flex: 'none', minWidth: '130px', display: 'inline-flex', alignItems: 'center', gap: '6px' } },
@@ -1268,6 +1424,80 @@ window.__ModuleLoader__.load({
               );
             });
 
+            // The read-only rows: an engine in the chain's order that doctor
+            // says cannot run here. No ticks, arrows, handle or light — a
+            // decision the user cannot act on is not offered as one — but the
+            // row exists and the badge's title carries doctor's reason, so
+            // "why is grok-cli not answering" has an answer on the card
+            // instead of a blank where its row would be.
+            const notReadyRows = notReady.map((name) =>
+              h(
+                'div',
+                {
+                  key: `not-ready:${name}`,
+                  'data-engine': name,
+                  'data-ready': 'false',
+                  style: {
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    minHeight: '32px',
+                    padding: '4px 10px',
+                    border: '1px dashed var(--dsw-alias-border-l2, rgba(127,127,127,0.35))',
+                    borderRadius: '8px',
+                    background: 'transparent',
+                    fontSize: '13px',
+                    opacity: 0.6,
+                  },
+                },
+                h(
+                  'span',
+                  {
+                    style: {
+                      flex: 'none', width: '18px', textAlign: 'center', fontSize: '12px',
+                      color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                    },
+                  },
+                  '–',
+                ),
+                h(
+                  'span',
+                  {
+                    style: {
+                      flex: 'none', width: '18px', textAlign: 'center', fontSize: '12px',
+                      color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                    },
+                  },
+                  '',
+                ),
+                h('span', {
+                  style: { width: '10px', height: '10px', borderRadius: '50%', flex: 'none' },
+                }),
+                h(
+                  'span',
+                  { style: { flex: 'none', minWidth: '130px', display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+                  name,
+                  h(
+                    'span',
+                    {
+                      title: readinessReason(summary, name) || t.notReady,
+                      'data-role': 'not-ready-badge',
+                      style: {
+                        flex: 'none',
+                        fontSize: '10px',
+                        lineHeight: '14px',
+                        padding: '0 5px',
+                        borderRadius: '6px',
+                        border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.35))',
+                        color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                      },
+                    },
+                    t.notReady,
+                  ),
+                ),
+              ),
+            );
+
             const darkCard = cardThemeIsDark();
             const optionPaint = darkCard
               ? { color: '#f2f2f2', background: '#23262a' }
@@ -1281,6 +1511,11 @@ window.__ModuleLoader__.load({
                   'select',
                   {
                     value: draft.engine,
+                    // The wrapping <label> names it already; the explicit
+                    // aria-label lets assistive tech and a browser automation
+                    // address the select by role and name without reading the
+                    // whole row.
+                    'aria-label': t.engine,
                     onChange: (event) => {
                       draftState[1](selectEngine(summary, draft, event.target.value));
                       noteState[1]('');
@@ -1303,7 +1538,7 @@ window.__ModuleLoader__.load({
                       h(
                         'option',
                         { key: name, value: name, style: optionPaint },
-                        KEYLESS_ENGINES.indexOf(name) >= 0 ? `${name}${t.keylessSuffix}` : name,
+                        keylessOf(summary).indexOf(name) >= 0 ? `${name}${t.keylessSuffix}` : name,
                       ),
                     ),
                   ),
@@ -1327,7 +1562,7 @@ window.__ModuleLoader__.load({
               // reads as a key being required, which is the one thing these
               // engines do not need.
               // A keyless engine with no key field (youcom) has its own note above.
-              canKey && KEYLESS_ENGINES.indexOf(draft.engine) >= 0 && !current.hasKey
+              canKey && keylessOf(summary).indexOf(draft.engine) >= 0 && !current.hasKey
                 ? hint(t.keylessTier, 'keyless-tier')
                 : null,
               canKey ? textField(t.baseUrl, 'baseURL', t.endpointFallback) : null,
@@ -1367,16 +1602,17 @@ window.__ModuleLoader__.load({
                       paddingTop: '2px',
                     },
                   },
-                  statusRows.length > 0
+                  statusRows.length > 0 || notReadyRows.length > 0
                     ? h(
                         'div',
                         {
                           key: 'engines',
                           // One column: priority reads top to bottom, and the
-                          // row number says which row is which.
+                          // row number says which row is which. The engines
+                          // not ready here follow the live rows, read-only.
                           style: { display: 'flex', flexDirection: 'column', gap: '6px' },
                         },
-                        statusRows,
+                        [...statusRows, ...notReadyRows],
                       )
                     : null,
                   chainNote
@@ -1420,36 +1656,10 @@ window.__ModuleLoader__.load({
                     'button',
                     {
                       type: 'button',
-                      disabled: probeValue === t.probing,
+                      disabled: probeValue !== '',
                       onClick: () => {
-                        if (!window.confirm(t.probeConfirm)) {
-                          return;
-                        }
-                        setProbe(t.probing);
                         const engines = order.filter((name) => draft.enabled?.[name] !== false);
-                        fetch('/modsearch/probe', {
-                          method: 'POST',
-                          headers: { 'content-type': 'application/json' },
-                          body: JSON.stringify({ engines }),
-                        })
-                          .then((r) =>
-                            r.json().then((body) => {
-                              if (!r.ok) {
-                                throw new Error(body.error || '');
-                              }
-                              return body;
-                            }),
-                          )
-                          .then((body) => {
-                            setProbe('');
-                            summaryState[1](
-                              Object.assign({}, summary, { health: body.health ?? {} }),
-                            );
-                          })
-                          .catch((error) => {
-                            setProbe('');
-                            noteState[1](noteFrom(error, t.saveFailed));
-                          });
+                        probe(engines, t.probeConfirm, t.probing);
                       },
                       style: {
                         appearance: 'none',
@@ -1464,7 +1674,7 @@ window.__ModuleLoader__.load({
                         color: 'var(--dsw-alias-label-secondary, inherit)',
                       },
                     },
-                    (probeValue || t.probe),
+                    probeValue ? t.probing : t.probe,
                   ),
                 ),
                 'probe',
@@ -1794,6 +2004,12 @@ window.__ModuleLoader__.load({
       savePayload: savePayload,
       secretFieldProps: secretFieldProps,
       ConfigCard: ConfigCard,
+      enginesOf: enginesOf,
+      keylessOf: keylessOf,
+      chainOrder: chainOrder,
+      chainEngines: chainEngines,
+      notReadyEngines: notReadyEngines,
+      readinessReason: readinessReason,
     };
     // Declared services, attached to ctx as plain properties by the loader
     // (restricted client ctx contract). `slots` is the registration surface;

@@ -153,7 +153,7 @@ const DEADLINE_KILL_GRACE_MS = 5_000;
  * throw. Its message is unchanged from the old plain Error, so the single-source
  * path (which lets this reach the CLI) prints exactly what it always did.
  */
-class SourceRunError extends Error {
+export class SourceRunError extends Error {
   constructor(
     message: string,
     readonly attempts: EngineAttempt[],
@@ -164,7 +164,7 @@ class SourceRunError extends Error {
 }
 
 /** Turn a source that exhausted its engines into an explicit unavailable entry. */
-function failedSourceEntry(plan: SourcePlan, error: unknown): SourceResult {
+function failedSourceEntry(plan: Pick<SourcePlan, 'source'>, error: unknown): SourceResult {
   const message = error instanceof Error ? error.message : String(error);
   return {
     source: plan.source,
@@ -177,6 +177,31 @@ function failedSourceEntry(plan: SourcePlan, error: unknown): SourceResult {
     warnings: [message],
     attempts: error instanceof SourceRunError ? error.attempts : [],
     durationSeconds: null,
+  };
+}
+
+/** Whether an error is a source running out of engines (and carries its attempts). */
+export function isSourceRunError(error: unknown): error is SourceRunError {
+  return error instanceof SourceRunError;
+}
+
+/**
+ * The envelope for a run that ran out of engines on its single source: the
+ * same `unavailable` entry the parallel and multi-source paths answer with.
+ * The serial path throws out of `runSearch` (its message is the CLI's own
+ * error text), and the CLI prints this envelope on stdout beside that error so
+ * a scripted caller gets JSON either way — the exit code stays 1.
+ */
+export function unavailableEnvelope(
+  options: { mode: RunMode; query: string | null; url: string | null; source: Source },
+  error: unknown,
+): RunSearchResult {
+  return {
+    mode: options.mode,
+    query: options.query,
+    url: options.url,
+    results: [failedSourceEntry({ source: options.source }, error)],
+    meta: { generatedAt: new Date().toISOString(), durationSeconds: 0 },
   };
 }
 
@@ -301,10 +326,12 @@ interface ParallelEngineOutput {
  * minimax-websearch read one key) and vendor per-account concurrency caps
  * (exa starts refusing at eight or so concurrent requests) see a spike a
  * staggered launch never produces. The step is small enough that the
- * engines' own timeouts, not the stagger, still dominate the wall clock.
+ * engines' own timeouts, not the stagger, still dominate the wall clock, and
+ * it stops growing after 24 engines (six seconds) — past every chain this
+ * CLI ships, so no two engines ever share a launch tick.
  */
 const LAUNCH_STAGGER_MS = 250;
-const LAUNCH_STAGGER_MAX_STEP = 8;
+const LAUNCH_STAGGER_MAX_STEP = 24;
 /** The single backoff wait before a transient rate-limit refusal is retried. */
 const RATE_RETRY_BACKOFF_MS = 2_000;
 
