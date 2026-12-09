@@ -53,6 +53,9 @@ describe('isQuotaFailureMessage', () => {
   // cooling a key for 45 minutes over "try again in a minute" would be wrong.
   it('does not read a usage cap that was not reached as a spent quota', () => {
     expect(isQuotaFailureMessage('该接口每日使用上限为 100 次，请稍后再试。')).toBe(false);
+    // A warning about a cap the account is only approaching is not a refusal.
+    expect(isQuotaFailureMessage('即将达到使用上限，请合理安排用量。')).toBe(false);
+    expect(isQuotaFailureMessage('您的用量快要达到使用上限。')).toBe(false);
     expect(isQuotaFailureMessage('超出今日使用上限，请明日再试。')).toBe(true);
   });
 

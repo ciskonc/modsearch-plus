@@ -249,14 +249,20 @@ describe('classifyQuota', () => {
     ).toBeNull();
   });
 
-  // A cap the account merely has is a rate limit: the key is worth the very
-  // next request, so nothing is remembered.
+  // A cap the account merely has, or is only approaching, is a rate limit:
+  // the key is worth the very next request, so nothing is remembered.
   it('does not hold a key over a usage cap it has not reached', () => {
     expect(
       classifyQuota(
         new Error('zhipu returned 429. 该接口每日使用上限为 100 次，请稍后再试。'),
         now,
       ),
+    ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 即将达到使用上限，请稍后再试。'), now),
+    ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 您的用量快要达到使用上限。'), now),
     ).toBeNull();
   });
 

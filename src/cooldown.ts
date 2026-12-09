@@ -314,11 +314,11 @@ export function parseStatedResetTime(message: string, after?: number): number | 
 // both read the same message the same way: what one treats as transient the
 // other must not treat as a spent budget. The Chinese terms mirror
 // QUOTA_FAILURE_PATTERNS in util/apiKeys.ts: only a usage cap the account has
-// reached is a spent quota, not one it merely has.
+// reached is a spent quota — not one it merely has, nor one it is approaching.
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
 const QUOTA =
-  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?<!即将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
 
 /**
  * Whether a failure reads as a transient per-second rate limit — the vendor

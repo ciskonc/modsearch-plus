@@ -52,8 +52,9 @@ const QUOTA_FAILURE_PATTERNS = [
   // transient rate limit for that engine.
   /余额不足|无可用资源包|欠费/,
   // The cap has to be one the account has reached ("已达到 7 天使用上限"): a
-  // plain "每日使用上限为 100 次" is a per-day rate limit, not a spent plan.
-  /(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
+  // plain "每日使用上限为 100 次" is a per-day rate limit, and "即将达到使用
+  // 上限" a warning about one not reached yet. Both stay rate limits.
+  /(?<!即将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 
