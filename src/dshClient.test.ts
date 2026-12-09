@@ -25,6 +25,7 @@ interface Card {
   nextDraft: (summary: unknown, engine: string) => CardDraft;
   selectEngine: (summary: unknown, draft: CardDraft, engine: string) => CardDraft;
   toggleEngine: (draft: CardDraft, engine: string, enabled: boolean) => CardDraft;
+  dropInsertIndex: (fromIndex: number, hoverIndex: number, side: 'before' | 'after') => number;
   savePayload: (summary: unknown, draft: unknown) => Record<string, unknown>;
   secretFieldProps: () => Record<string, unknown>;
   ConfigCard: (react: unknown, ui: unknown, localeRef?: unknown) => () => unknown;
@@ -516,12 +517,16 @@ describe('the API key field is masked without being a password field', () => {
       .__card.secretFieldProps();
   }
 
-  it('explains comma-separated key rotation in both interface languages', () => {
+  it('explains key rotation and its separators in both interface languages', () => {
     expect(
-      render(SUMMARY).texts.some((text) => /separate multiple keys with commas/i.test(text)),
+      render(SUMMARY).texts.some((text) =>
+        /separate multiple keys with commas, spaces, or line breaks/i.test(text),
+      ),
     ).toBe(true);
     expect(
-      render(SUMMARY, 'zh-CN').texts.some((text) => text.includes('多个密钥用英文逗号分隔')),
+      render(SUMMARY, 'zh-CN').texts.some((text) =>
+        text.includes('多个密钥用英文逗号、空格或换行分隔'),
+      ),
     ).toBe(true);
   });
 
@@ -629,9 +634,12 @@ function render(
     fetch?: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown>;
     confirm?: () => boolean;
   },
+  // The draft the card should already hold. Left out, the draft is the one a
+  // fresh load builds from the summary, which has no pending change.
+  draftOverride?: CardDraft,
 ): Rendered {
   const card = evaluate({ lang, ...probes }).factory(() => ({})).__card;
-  const draft = card.nextDraft(summary, String(summary.engine ?? ''));
+  const draft = draftOverride ?? card.nextDraft(summary, String(summary.engine ?? ''));
   // open, summary, draft, note, probe — the card's five useState slots, in
   // order of first call; the probe label is empty when nothing is in flight.
   const states = [true, summary, draft, '', ''];
@@ -1872,5 +1880,123 @@ describe('the card follows dsh’s own interface language', () => {
     expect(card.renders).toBe(1);
     expect(card.texts).toContain(EN_TITLE);
     expect(card.texts).not.toContain(ZH_TITLE);
+  });
+});
+
+describe('the chain rows are legible and can be hit', () => {
+  // Reported from live use (2026-12-09): the parallel tick was one character
+  // wide on a row with room to spare, and the move arrows were a 10px glyph in
+  // a 12px strip that a pointer kept missing.
+  function tickText(run: Rendered, engine: string, word: string): string | undefined {
+    const input = run.nodes.find(
+      (node) => node.type === 'input' && node.props['aria-label'] === `${engine} ${word}`,
+    );
+    if (!input) {
+      return undefined;
+    }
+    const label = run.nodes.find(
+      (node) => node.type === 'label' && node.kids.includes(input as Node),
+    ) as Node | undefined;
+    return label ? textOf(label.kids.filter((kid) => kid !== input)) || undefined : undefined;
+  }
+
+  it('spells out the parallel tick instead of one character', () => {
+    for (const [lang, word] of [
+      ['en', 'Parallel'],
+      ['zh-CN', '并行'],
+    ] as const) {
+      const run = render(SUMMARY, lang);
+      // grok-cli searches X, not the web, so its row carries no parallel tick.
+      const first = run.chain.find((row) => row.label !== 'grok-cli')?.label ?? '';
+      expect(first).not.toBe('');
+      expect(tickText(run, first, word)).toBe(word);
+    }
+    // The old single-letter label is gone, so an assistive tool never hears it.
+    expect(
+      render(SUMMARY).nodes.some(
+        (node) => node.type === 'input' && /^[a-z-]+ P$/.test(String(node.props['aria-label'])),
+      ),
+    ).toBe(false);
+  });
+
+  it('gives every move arrow a 24px square target', () => {
+    const arrows = render(SUMMARY).nodes.filter(
+      (node) => node.type === 'button' && typeof node.props['data-dsh-modsearch-arrow'] === 'string',
+    );
+    expect(arrows.length).toBeGreaterThan(1);
+    for (const arrow of arrows) {
+      const style = arrow.props.style as Record<string, unknown>;
+      expect(style.width).toBe('24px');
+      expect(style.height).toBe('24px');
+    }
+    // Both arrows of every chain row are present: up and down.
+    const kinds = new Set(arrows.map((arrow) => arrow.props['data-dsh-modsearch-arrow']));
+    expect([...kinds].sort()).toEqual(['down', 'up']);
+  });
+});
+
+describe('a dragged row lands on the edge it is held over', () => {
+  // The chain is a list of four; the numbers are indexes into it.
+  const { dropInsertIndex } = evaluate({}).factory(() => ({})).__card;
+
+  it('drops before the row when held over its upper half', () => {
+    expect(dropInsertIndex(3, 1, 'before')).toBe(1);
+    expect(dropInsertIndex(0, 2, 'before')).toBe(1);
+  });
+
+  it('drops after the row when held over its lower half', () => {
+    expect(dropInsertIndex(0, 2, 'after')).toBe(2);
+    expect(dropInsertIndex(3, 1, 'after')).toBe(2);
+  });
+
+  it('leaves the row where it was when that is where it landed', () => {
+    expect(dropInsertIndex(2, 2, 'before')).toBe(2);
+    expect(dropInsertIndex(2, 1, 'after')).toBe(2);
+    expect(dropInsertIndex(2, 3, 'before')).toBe(2);
+  });
+});
+
+describe('the save button says what it will save', () => {
+  // Reported from live use: a long card with several ruled-off sections left
+  // one button at the bottom that did not say which of them it wrote.
+  const summary = { ...SUMMARY, engine: 'zhipu', ai: { allowEngines: false, allowParallel: false } };
+  const fresh = evaluate({}).factory(() => ({})).__card.nextDraft(summary, 'zhipu');
+  const edited: CardDraft = {
+    ...fresh,
+    engine: 'tavily',
+    apiKey: 'a-new-key',
+    ai: { allowEngines: true, allowParallel: false },
+  };
+
+  function unsavedList(run: Rendered): Node | undefined {
+    return run.nodes.find((node) => node.props['data-dsh-modsearch-unsaved'] === 'true');
+  }
+
+  it('lists the pending changes beside the button, and only while there are some', () => {
+    expect(unsavedList(render(summary, 'en', undefined, fresh))).toBeUndefined();
+
+    const en = render(summary, 'en', undefined, edited);
+    expect(textOf(unsavedList(en)?.kids)).toBe(
+      'Not saved yet: preferred engine, tavily key or base URL, AI permissions. Save writes all of them.',
+    );
+    // The reader's live region is still there and still carries only notes.
+    expect(en.nodes.some((node) => node.props.role === 'status')).toBe(true);
+
+    const zh = render(summary, 'zh-CN', undefined, edited);
+    expect(textOf(unsavedList(zh)?.kids)).toBe(
+      '未保存：首选引擎、tavily 的密钥或接口地址、AI 权限。点「保存」一并写入。',
+    );
+  });
+
+  it('names its scope on the save button itself', () => {
+    const save = render(SUMMARY).nodes.find(
+      (node) => node.type === 'button' && node.props['data-dsh-modsearch-save'] === 'true',
+    );
+    expect(save?.props.title).toBe('Save every unsaved change on this card');
+    expect(
+      render(SUMMARY, 'zh-CN').nodes.find(
+        (node) => node.type === 'button' && node.props['data-dsh-modsearch-save'] === 'true',
+      )?.props.title,
+    ).toBe('保存这张卡片上的全部未保存修改');
   });
 });

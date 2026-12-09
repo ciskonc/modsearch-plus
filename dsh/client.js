@@ -88,7 +88,7 @@ window.__ModuleLoader__.load({
           'Off by default. Pinned engines cost only what you would spend yourself; a parallel run bills every whitelisted engine, so the two are separate switches.',
         chainSection: 'Chain order & health',
         chainHint:
-          'Drag arrows to reorder the chain (top tried first). The dot is the last real call: green succeeded, red failed, grey never called. Each row carries two ticks: the first joins the parallel set, the second keeps the engine in the failover chain.',
+          'Drag a row to reorder the chain (top tried first): held over the upper half of a row it drops in before that row, over the lower half after it, and a line marks the edge. The arrow buttons move it one step. The dot is the last real call: green succeeded, red failed, grey never called. Each row carries two ticks: the first joins the parallel set, the second keeps the engine in the failover chain.',
         probe: 'Test now',
         probeConfirm:
           'Run one real search on every enabled engine to refresh the lights? Each engine is really called and may bill (paid engines included).',
@@ -100,8 +100,10 @@ window.__ModuleLoader__.load({
           'Run one real search on {engine} to refresh its light? It is really called and may bill.',
         probeDone: 'lights updated',
         probeFailed: 'test failed',
-        parallel: 'P',
-        parallelTick: 'P',
+        // Spelled out: the row has the width, and a lone "P" beside
+        // "failover" read as a second, unnamed tick.
+        parallel: 'Parallel',
+        parallelTick: 'Parallel',
         failoverTick: 'failover',
         zhipuMode: 'Zhipu channel',
         zhipuModeAuto: 'Auto (plan credits first, then balance)',
@@ -121,7 +123,7 @@ window.__ModuleLoader__.load({
         engine: 'Preferred engine',
         apiKey: 'API key',
         apiKeyHint:
-          'Separate multiple keys with commas. ModSearch rotates to the next key after authentication, rate-limit, or quota failures.',
+          'Separate multiple keys with commas, spaces, or line breaks. ModSearch rotates to the next key after authentication, rate-limit, or quota failures.',
         baseUrl: 'Base URL',
         model: 'Model',
         stored: 'stored, leave empty to keep it',
@@ -157,6 +159,20 @@ window.__ModuleLoader__.load({
         loadFailed: 'load failed',
         saveFailed: 'save failed',
         retry: 'Retry',
+        // What the one save button is about. The list sits on the footer while
+        // changes are pending, so a button at the bottom of a long card is tied
+        // to the sections it writes.
+        dirtyEngine: 'preferred engine',
+        dirtyKey: '{engine} key or base URL',
+        dirtyModel: '{engine} model',
+        dirtyEnabled: 'engines switched on or off',
+        dirtyOrder: 'chain order',
+        dirtyParallel: 'parallel ticks',
+        dirtyAi: 'AI permissions',
+        dirtyChannel: 'Zhipu channel',
+        unsaved: 'Not saved yet: {list}. Save writes all of them.',
+        listSep: ', ',
+        saveScope: 'Save every unsaved change on this card',
       },
       zh: {
         // 不叫「网页搜索」：dsh 自带一张「网页搜索（DeepSeek 搜索提供方）」卡片，
@@ -174,7 +190,7 @@ window.__ModuleLoader__.load({
           '默认关闭。指定渠道只花你自己点名才会花的钱；并行会真实调用白名单里的每个引擎，所以两者分开控制。',
         chainSection: '链序与健康',
         chainHint:
-          '箭头调整顺序（越靠上越先尝试）。圆点是最近一次真实调用的结果：绿=成功，红=失败，灰=从未调用。每行两个勾：左边是参与并行，右边是参与故障转移。',
+          '拖动整行调整顺序（越靠上越先尝试）：停在某一行的上半部分就插到它前面，停在下半部分就插到它后面，插入位置会画线标出；也可以用箭头逐格移动。圆点是最近一次真实调用的结果：绿=成功，红=失败，灰=从未调用。每行两个勾：左边是参与并行，右边是参与故障转移。',
         probe: '立即测试',
         probeConfirm:
           '对每个已启用的引擎各执行一次真实搜索来刷新状态灯？每个引擎都会被真实调用，付费引擎会产生实际费用。',
@@ -183,8 +199,10 @@ window.__ModuleLoader__.load({
         probeOneConfirm: '对 {engine} 执行一次真实搜索来刷新状态灯？会真实调用，付费引擎会产生实际费用。',
         probeDone: '状态灯已刷新',
         probeFailed: '测试失败',
-        parallel: '并',
-        parallelTick: '并',
+        // Spelled out: the row has the width, and one character beside
+        // "故障转移" read as a second, unnamed tick.
+        parallel: '并行',
+        parallelTick: '并行',
         failoverTick: '故障转移',
         zhipuMode: '智谱通道',
         zhipuModeAuto: '自动（先套餐积分，后余额）',
@@ -199,7 +217,7 @@ window.__ModuleLoader__.load({
         pickToConfigure: '在上面选一个引擎，才能配置它的密钥和地址。',
         engine: '首选引擎',
         apiKey: 'API 密钥',
-        apiKeyHint: '多个密钥用英文逗号分隔。鉴权、限流或配额失败时会自动轮换到下一个密钥。',
+        apiKeyHint: '多个密钥用英文逗号、空格或换行分隔。鉴权、限流或配额失败时会自动轮换到下一个密钥。',
         baseUrl: '接口地址',
         model: '模型',
         stored: '已保存，留空即不改动',
@@ -227,6 +245,19 @@ window.__ModuleLoader__.load({
         loadFailed: '加载失败',
         saveFailed: '保存失败',
         retry: '重试',
+        // 底部那一个保存按钮管的是什么。有未保存修改时，清单显示在按钮旁，
+        // 让长卡片底部的按钮与它写入的分区对得上。
+        dirtyEngine: '首选引擎',
+        dirtyKey: '{engine} 的密钥或接口地址',
+        dirtyModel: '{engine} 的模型',
+        dirtyEnabled: '引擎的启用状态',
+        dirtyOrder: '链序',
+        dirtyParallel: '并行勾选',
+        dirtyAi: 'AI 权限',
+        dirtyChannel: '智谱通道',
+        unsaved: '未保存：{list}。点「保存」一并写入。',
+        listSep: '、',
+        saveScope: '保存这张卡片上的全部未保存修改',
       },
     };
 
@@ -345,6 +376,67 @@ window.__ModuleLoader__.load({
         next.engine = '';
       }
       return next;
+    }
+
+    /**
+     * The index a dragged row lands at when it is dropped on the `side` half of
+     * the row at `hoverIndex` ('before' or 'after'). The dragged row leaves the
+     * list first, so a target that lay after it moves up by one.
+     */
+    function dropInsertIndex(fromIndex, hoverIndex, side) {
+      var to = side === 'after' ? hoverIndex + 1 : hoverIndex;
+      if (fromIndex < to) {
+        to -= 1;
+      }
+      return Math.max(0, to);
+    }
+
+    /** Which half of the row the pointer is over: 'before' or 'after'. */
+    function dropEdgeOf(row, clientY) {
+      var rect = row.getBoundingClientRect();
+      return clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    }
+
+    var DROP_EDGE_COLOR = 'rgb(76, 141, 255)';
+
+    /**
+     * Draw the insertion line on the edge being aimed at, and nowhere else.
+     * Kept off the React state on purpose: the card's hooks run in a fixed
+     * order, and a drag hint that lives for one gesture is not worth a slot.
+     */
+    function markDropEdge(row, clientY) {
+      var siblings = row.parentElement ? row.parentElement.children : [];
+      var i;
+      var side = dropEdgeOf(row, clientY);
+      for (i = 0; i < siblings.length; i += 1) {
+        if (siblings[i] !== row && siblings[i].style) {
+          siblings[i].style.boxShadow = '';
+        }
+      }
+      row.style.boxShadow =
+        side === 'before'
+          ? 'inset 0 2px 0 ' + DROP_EDGE_COLOR
+          : 'inset 0 -2px 0 ' + DROP_EDGE_COLOR;
+      row.setAttribute('data-drop-edge', side);
+    }
+
+    function clearDropEdge(row) {
+      row.style.boxShadow = '';
+      row.removeAttribute('data-drop-edge');
+    }
+
+    /** After a drop or a cancelled drag every row is clean again. */
+    function clearDropEdges(row) {
+      var siblings = row.parentElement ? row.parentElement.children : [];
+      var i;
+      for (i = 0; i < siblings.length; i += 1) {
+        if (siblings[i].style) {
+          siblings[i].style.boxShadow = '';
+        }
+        if (siblings[i].removeAttribute) {
+          siblings[i].removeAttribute('data-drop-edge');
+        }
+      }
     }
 
     // What one save is actually about. The pin travels only when the select
@@ -1005,24 +1097,51 @@ window.__ModuleLoader__.load({
               orderBase.length === order.length
                 ? order.some((name, index) => name !== orderBase[index])
                 : true;
-            const dirty =
-              draft.engine !== summary.engine ||
-              (canKey && (draft.apiKey !== '' || draft.baseURL !== pristine.baseURL)) ||
-              (canModel && draft.model !== pristine.model) ||
+            // What one save is about, named section by section. The same list
+            // decides whether the buttons light up, so the footer can never
+            // name a change a save would drop, nor drop one it does not name.
+            const pending = [];
+            const edited = draft.engine;
+            if (draft.engine !== summary.engine) {
+              pending.push(t.dirtyEngine);
+            }
+            if (canKey && (draft.apiKey !== '' || draft.baseURL !== pristine.baseURL)) {
+              pending.push(t.dirtyKey.replace('{engine}', edited));
+            }
+            if (canModel && draft.model !== pristine.model) {
+              pending.push(t.dirtyModel.replace('{engine}', edited));
+            }
+            if (
               chain.some(
                 (name) =>
                   (draft.enabled?.[name] !== false) !==
                   (summary.engines?.[name]?.enabled !== false),
-              ) ||
+              )
+            ) {
+              pending.push(t.dirtyEnabled);
+            }
+            if (
               (draft.ai?.allowEngines === true) !== (summary.ai?.allowEngines === true) ||
-              (draft.ai?.allowParallel === true) !== (summary.ai?.allowParallel === true) ||
-              orderMoved ||
+              (draft.ai?.allowParallel === true) !== (summary.ai?.allowParallel === true)
+            ) {
+              pending.push(t.dirtyAi);
+            }
+            if (orderMoved) {
+              pending.push(t.dirtyOrder);
+            }
+            if (
               chain.some(
                 (name) =>
                   (draft.parallel?.[name] === true) !==
                   (summary.engines?.[name]?.parallel === true),
-              ) ||
-              (draft.channel !== undefined && draft.channel !== channelOf(summary));
+              )
+            ) {
+              pending.push(t.dirtyParallel);
+            }
+            if (draft.channel !== undefined && draft.channel !== channelOf(summary)) {
+              pending.push(t.dirtyChannel);
+            }
+            const dirty = pending.length > 0;
 
             const set = (key, value) => {
               var next = Object.assign({}, draft);
@@ -1130,6 +1249,9 @@ window.__ModuleLoader__.load({
               current.splice(to, 0, current.splice(at, 1)[0]);
               set('order', current);
             };
+            // A 24px square target, the smallest a pointer lands on without
+            // aiming: the old 10px glyph in a 12px-high strip was too small to
+            // hit. The two arrows sit side by side, so the row keeps its height.
             const arrowButton = (name, position, delta, label, glyph) =>
               h(
                 'button',
@@ -1137,12 +1259,15 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   'aria-label': `${name} ${label}`,
                   title: label,
+                  'data-dsh-modsearch-arrow': delta < 0 ? 'up' : 'down',
                   disabled: delta < 0 ? position === 0 : position === order.length - 1,
                   onClick: () => move(name, delta),
                   style: {
-                    appearance: 'none', font: 'inherit', fontSize: '10px', lineHeight: '12px',
-                    cursor: 'pointer', border: 'none', background: 'none',
-                    color: 'var(--dsw-alias-label-secondary, inherit)', padding: '0 2px',
+                    appearance: 'none', font: 'inherit', fontSize: '12px', lineHeight: '1',
+                    width: '24px', height: '24px',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'pointer', border: 'none', borderRadius: '6px', background: 'none',
+                    color: 'var(--dsw-alias-label-secondary, inherit)', padding: '0',
                     opacity:
                       (delta < 0 ? position === 0 : position === order.length - 1) ? 0.3 : 1,
                   },
@@ -1257,20 +1382,38 @@ window.__ModuleLoader__.load({
                 'div',
                 {
                   key: name,
+                  'data-engine': name,
+                  'data-ready': 'true',
                   draggable: true,
                   onDragStart: (event) => {
                     event.dataTransfer.setData('text/modsearch-engine', name);
                     event.dataTransfer.effectAllowed = 'move';
                   },
+                  onDragEnd: (event) => {
+                    // Covers a drag cancelled with Esc, which sends no drop.
+                    clearDropEdges(event.currentTarget);
+                  },
+                  // Where the row lands depends on the half of the target row
+                  // it is held over: the upper half drops before that row, the
+                  // lower half after it. A line is drawn on the edge being
+                  // aimed at — a drop onto a whole row gave no way to say
+                  // "between these two".
                   onDragOver: (event) => {
                     event.preventDefault();
                     event.dataTransfer.dropEffect = 'move';
+                    markDropEdge(event.currentTarget, event.clientY);
+                  },
+                  onDragLeave: (event) => {
+                    clearDropEdge(event.currentTarget);
                   },
                   onDrop: (event) => {
                     event.preventDefault();
+                    const row = event.currentTarget;
+                    const side = dropEdgeOf(row, event.clientY);
+                    clearDropEdges(row);
                     const dragged = event.dataTransfer.getData('text/modsearch-engine');
                     if (dragged) {
-                      reorderTo(dragged, position);
+                      reorderTo(dragged, dropInsertIndex(order.indexOf(dragged), position, side));
                     }
                   },
                   style: {
@@ -1328,7 +1471,7 @@ window.__ModuleLoader__.load({
                 ),
                 h(
                   'span',
-                  { style: { display: 'inline-flex', flexDirection: 'column', gap: '0', flex: 'none' } },
+                  { style: { display: 'inline-flex', flexDirection: 'row', gap: '2px', flex: 'none' } },
                   arrowButton(name, position, -1, t.moveUp, '▲'),
                   arrowButton(name, position, 1, t.moveDown, '▼'),
                 ),
@@ -1353,10 +1496,11 @@ window.__ModuleLoader__.load({
                     disabled: probeValue !== '',
                     onClick: () => probe([name], t.probeOneConfirm.replace('{engine}', name), name),
                     style: {
-                      appearance: 'none', font: 'inherit', fontSize: '10px', lineHeight: '14px',
+                      appearance: 'none', font: 'inherit', fontSize: '11px', lineHeight: '1',
+                      height: '24px',
                       cursor: 'pointer',
                       border: '1px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.35))',
-                      borderRadius: '6px', padding: '0 5px', background: 'none',
+                      borderRadius: '6px', padding: '0 8px', background: 'none',
                       color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
                       flex: 'none',
                     },
@@ -1785,14 +1929,42 @@ window.__ModuleLoader__.load({
                 h(
                   'span',
                   {
-                    role: 'status',
                     style: {
                       marginRight: 'auto',
-                      fontSize: '12px',
-                      color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                      display: 'inline-flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      gap: '2px',
+                      minWidth: 0,
                     },
                   },
-                  note,
+                  h(
+                    'span',
+                    {
+                      role: 'status',
+                      style: {
+                        fontSize: '12px',
+                        color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                      },
+                    },
+                    note,
+                  ),
+                  // The save button's scope, in words. A long card with several
+                  // ruled-off sections left one button at the bottom that did
+                  // not say what it was for; the pending list sits beside it.
+                  dirty && note === ''
+                    ? h(
+                        'span',
+                        {
+                          'data-dsh-modsearch-unsaved': 'true',
+                          style: {
+                            fontSize: '12px',
+                            color: 'var(--dsw-alias-label-secondary, inherit)',
+                          },
+                        },
+                        t.unsaved.replace('{list}', pending.join(t.listSep)),
+                      )
+                    : null,
                 ),
                 h(
                   'button',
@@ -1843,6 +2015,8 @@ window.__ModuleLoader__.load({
                   'button',
                   {
                     type: 'button',
+                    title: t.saveScope,
+                    'data-dsh-modsearch-save': 'true',
                     disabled: !dirty || note === t.saving,
                     onClick: () => {
                       noteState[1](t.saving);
@@ -2053,6 +2227,8 @@ window.__ModuleLoader__.load({
       nextDraft: nextDraft,
       selectEngine: selectEngine,
       toggleEngine: toggleEngine,
+      dropInsertIndex: dropInsertIndex,
+      dropEdgeOf: dropEdgeOf,
       savePayload: savePayload,
       secretFieldProps: secretFieldProps,
       ConfigCard: ConfigCard,
