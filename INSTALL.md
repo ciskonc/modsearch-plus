@@ -232,7 +232,7 @@ Keenable key (from https://app.keenable.ai) gives 100,000 requests a month. Run 
 the launcher (replace the path with your TARGET from Step 1), so they work even on
 a host without npx:
 
-One engine may take multiple keys. Join them with commas, for example
+One engine may take multiple keys. Join them with commas, spaces, or line breaks, for example
 `first-key,second-key`. Authentication, rate-limit, and quota failures rotate to
 the next key. Network, 5xx, and response parsing failures move directly to the
 next engine instead.
