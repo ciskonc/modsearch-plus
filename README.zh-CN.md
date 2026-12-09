@@ -61,7 +61,7 @@ DeepSeek Harness 网页端的设置卡片：选首选引擎、填 API key、配�
 | Grok Build | X（Twitter）搜索 | 随 SuperGrok 或 X Premium 订阅 | 安装 Grok Build 并登录 |
 | local | 网页抓取 | 免费 | 无需配置 |
 
-Tavily、Exa、Firecrawl、Keenable、MiniMax、MiniMax websearch、Zhipu（智谱）支持逗号分隔多 key，在鉴权失败、限流或配额耗尽时自动轮换。密钥保存在 `~/.modsearch/config.json`（权限 0600）或环境变量（如 `TAVILY_API_KEY`）。自托管端点按引擎设置，例如 `modsearch config set tavily.baseURL <url>`。
+Tavily、Exa、Firecrawl、Keenable、MiniMax、MiniMax websearch、Zhipu（智谱）支持逗号、空格或换行分隔多 key，在鉴权失败、限流或配额耗尽时自动轮换。密钥保存在 `~/.modsearch/config.json`（权限 0600）或环境变量（如 `TAVILY_API_KEY`）。自托管端点按引擎设置，例如 `modsearch config set tavily.baseURL <url>`。
 
 ## 安装
 

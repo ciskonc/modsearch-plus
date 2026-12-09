@@ -751,7 +751,11 @@ function coerceBoolean(value) {
   return undefined;
 }
 
-/** Whether a comma-separated API-key value contains at least one real key. */
+/**
+ * Whether an API-key value holds at least one real key. Keys may be separated
+ * by commas or whitespace (the CLI's own split); any non-blank value counts,
+ * so a list joined either way reads as configured.
+ */
 function hasApiKeys(value) {
   return (
     typeof value === 'string' &&

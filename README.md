@@ -61,7 +61,7 @@ Engines run as a chain and fail over automatically: when one is rate-limited, ou
 | Grok Build | X (Twitter) search | Rides a SuperGrok or X Premium subscription | Install Grok Build and sign in |
 | local | Page fetch | Free | No setup |
 
-Keyed engines accept comma-separated multiple keys — Tavily, Exa, Firecrawl, Keenable, MiniMax, MiniMax websearch, and Zhipu — and rotate them automatically on authentication failures, rate limits, or exhausted quota. Keys live in `~/.modsearch/config.json` (permissions 0600) or in environment variables such as `TAVILY_API_KEY`. Self-hosted endpoints are set per engine, for example `modsearch config set tavily.baseURL <url>`.
+Keyed engines accept multiple keys — separated by commas, spaces, or line breaks — Tavily, Exa, Firecrawl, Keenable, MiniMax, MiniMax websearch, and Zhipu — and rotate them automatically on authentication failures, rate limits, or exhausted quota. Keys live in `~/.modsearch/config.json` (permissions 0600) or in environment variables such as `TAVILY_API_KEY`. Self-hosted endpoints are set per engine, for example `modsearch config set tavily.baseURL <url>`.
 
 ## Installation
 
