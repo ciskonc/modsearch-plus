@@ -57,8 +57,9 @@ const QUOTA_FAILURE_PATTERNS = [
   // adverbs are listed rather than the reached markers, because the cost of
   // the two mistakes is not the same: a warning cooled for 45 minutes is an
   // inconvenience, a reached cap read as transient keeps a spent key first in
-  // line. "将" alone also covers "即将" and "将要".
-  /(?<!将)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
+  // line. A lookbehind only sees the characters next to the verb, so "将"
+  // covers "即将" and a bare "将", while "将要" needs its own entry.
+  /(?<!将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 

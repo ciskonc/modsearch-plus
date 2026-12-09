@@ -56,6 +56,10 @@ describe('isQuotaFailureMessage', () => {
     // A warning about a cap the account is only approaching is not a refusal.
     for (const warning of [
       '即将达到使用上限，请合理安排用量。',
+      // A lookbehind sees only the characters next to the verb: "将要达到"
+      // has "要" there, so it needs an entry of its own next to "将".
+      '将要达到使用上限。',
+      '将要超过使用上限。',
       '您的用量快要达到使用上限。',
       '预计将超过使用上限。',
       '用量将超过使用上限。',

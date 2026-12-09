@@ -318,7 +318,7 @@ export function parseStatedResetTime(message: string, after?: number): number | 
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
 const QUOTA =
-  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?<!将)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?<!将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
 
 /**
  * Whether a failure reads as a transient per-second rate limit — the vendor
