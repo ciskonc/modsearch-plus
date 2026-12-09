@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiKeyFailureError } from '../util/apiKeys.ts';
-import { executeZhipuSearch, resolveChannel, zhipuProvider } from './zhipu.ts';
+import { executeZhipuSearch, pickKeyFailure, resolveChannel, zhipuProvider } from './zhipu.ts';
 import { resolveEngine } from './index.ts';
 
 afterEach(() => {
@@ -315,6 +315,30 @@ describe('the zhipu channel setting picks the transport', () => {
       (error: unknown) => error,
     );
     expect(failure).toBeInstanceOf(ApiKeyFailureError);
+  });
+});
+
+describe('which channel refusal speaks for the key', () => {
+  it('names none when neither refusal is about the key', () => {
+    expect(pickKeyFailure([new Error('upstream down'), new Error('timed out')])).toBeUndefined();
+    expect(pickKeyFailure([])).toBeUndefined();
+  });
+
+  it('prefers the key failure that says when the key recovers', () => {
+    const auth = new ApiKeyFailureError('zhipu (REST) rejected the API key (401)', 'auth');
+    const quota = new ApiKeyFailureError(
+      'zhipu (coding plan) ran out of plan quota',
+      'quota',
+      1_900_000_000_000,
+    );
+    expect(pickKeyFailure([auth, quota])).toBe(quota);
+    expect(pickKeyFailure([quota, auth])).toBe(quota);
+  });
+
+  it('keeps the first key failure when none names a recovery time', () => {
+    const first = new ApiKeyFailureError('zhipu (REST) has no search balance (1113)', 'quota');
+    const second = new ApiKeyFailureError('zhipu (coding plan) ran out of plan quota', 'quota');
+    expect(pickKeyFailure([new Error('upstream down'), first, second])).toBe(first);
   });
 });
 

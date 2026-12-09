@@ -49,6 +49,13 @@ describe('isQuotaFailureMessage', () => {
     expect(isQuotaFailureMessage('账户已欠费，请充值后重试。')).toBe(true);
   });
 
+  // A cap the account merely has, not one it has reached, is a rate limit:
+  // cooling a key for 45 minutes over "try again in a minute" would be wrong.
+  it('does not read a usage cap that was not reached as a spent quota', () => {
+    expect(isQuotaFailureMessage('该接口每日使用上限为 100 次，请稍后再试。')).toBe(false);
+    expect(isQuotaFailureMessage('超出今日使用上限，请明日再试。')).toBe(true);
+  });
+
   // MiniMax's plan-cap wording is deliberately left alone: that engine treats
   // it as a transient rate limit with one short retry, and this change must
   // not turn it into an hour-long cooldown.

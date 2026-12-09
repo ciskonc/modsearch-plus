@@ -294,26 +294,31 @@ export function parseResetDuration(message: string): number | null {
  * epoch timestamp or null. Zhipu names it in Beijing time: "2026-12-10
  * 18:17:32 后可继续使用". A cooldown that ends before that moment only buys
  * another refused request, so the stated time beats every default window.
+ * With `after` given, a stated moment that has already passed is skipped for
+ * the next one, because a moment in the past is no recovery at all.
  */
-export function parseStatedResetTime(message: string): number | null {
-  const match = /(20\d{2}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*后(?:可)?(?:继续|恢复)/.exec(
-    message,
-  );
-  if (!match) {
-    return null;
+export function parseStatedResetTime(message: string, after?: number): number | null {
+  const pattern =
+    /(20\d{2}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*后(?:可)?(?:继续|恢复)/g;
+  for (const match of message.matchAll(pattern)) {
+    const clock = match[2].split(':').length === 2 ? `${match[2]}:00` : match[2];
+    const epoch = Date.parse(`${match[1]}T${clock}+08:00`);
+    if (Number.isFinite(epoch) && (after === undefined || epoch > after)) {
+      return epoch;
+    }
   }
-  const clock = match[2].split(':').length === 2 ? `${match[2]}:00` : match[2];
-  const epoch = Date.parse(`${match[1]}T${clock}+08:00`);
-  return Number.isFinite(epoch) ? epoch : null;
+  return null;
 }
 
 // Failure-wording classes shared by classifyQuota and isTransientRateLimit, so
 // both read the same message the same way: what one treats as transient the
-// other must not treat as a spent budget.
+// other must not treat as a spent budget. The Chinese terms mirror
+// QUOTA_FAILURE_PATTERNS in util/apiKeys.ts: only a usage cap the account has
+// reached is a spent quota, not one it merely has.
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
 const QUOTA =
-  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|使用上限/i;
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
 
 /**
  * Whether a failure reads as a transient per-second rate limit — the vendor
@@ -369,8 +374,8 @@ export function classifyQuota(error: unknown, now: Date): Date | null {
     return new Date(statedResetAt);
   }
   // A vendor may also write the moment into the message itself.
-  const statedInMessage = parseStatedResetTime(message);
-  if (statedInMessage !== null && statedInMessage > now.getTime()) {
+  const statedInMessage = parseStatedResetTime(message, now.getTime());
+  if (statedInMessage !== null) {
     return new Date(statedInMessage);
   }
   const resetMs = parseResetDuration(message);

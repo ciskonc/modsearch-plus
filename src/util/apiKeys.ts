@@ -7,9 +7,7 @@ export function splitApiKeys(value: string | undefined | null): string[] {
   // tab or a line break separates two keys as well as a comma does. Keys pasted
   // one per line, or copied side by side with a space between, used to arrive
   // here as one malformed key.
-  return value
-    .split(/[,\s]+/)
-    .filter((key) => key.length > 0);
+  return value.split(/[,\s]+/).filter((key) => key.length > 0);
 }
 
 /** An authentication, rate-limit, or quota failure tied to the selected key. */
@@ -53,7 +51,9 @@ const QUOTA_FAILURE_PATTERNS = [
   // wording is listed — MiniMax's plan-cap message ("用量上限") stays a
   // transient rate limit for that engine.
   /余额不足|无可用资源包|欠费/,
-  /使用上限/,
+  // The cap has to be one the account has reached ("已达到 7 天使用上限"): a
+  // plain "每日使用上限为 100 次" is a per-day rate limit, not a spent plan.
+  /(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 

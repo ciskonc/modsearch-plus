@@ -248,6 +248,27 @@ describe('classifyQuota', () => {
       ),
     ).toBeNull();
   });
+
+  // A cap the account merely has is a rate limit: the key is worth the very
+  // next request, so nothing is remembered.
+  it('does not hold a key over a usage cap it has not reached', () => {
+    expect(
+      classifyQuota(
+        new Error('zhipu returned 429. 该接口每日使用上限为 100 次，请稍后再试。'),
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it('skips a stated reset time that has already passed for the next one', () => {
+    const until = classifyQuota(
+      new Error(
+        'zhipu (coding plan) ran out of plan quota (HTTP 429 已达到 7 天使用上限，2026-08-01 10:00:00 后可继续使用；本次 2026-08-10 18:17:32 后可继续使用。).',
+      ),
+      now,
+    );
+    expect(until?.toISOString()).toBe('2026-08-10T10:17:32.000Z');
+  });
 });
 
 describe('cooling window', () => {

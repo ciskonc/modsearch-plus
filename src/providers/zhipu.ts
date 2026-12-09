@@ -532,6 +532,16 @@ async function searchMcp(options: EngineRequest, apiKey: string, apiKeySecrets: 
 
 // --- The one engine ----------------------------------------------------------
 
+/**
+ * Of what the two channels raised, the refusal that speaks for the key: a key
+ * failure, preferring the one that says when the key recovers, so a reset time
+ * stated by one channel is not lost behind the other channel's refusal.
+ */
+export function pickKeyFailure(errors: readonly unknown[]): ApiKeyFailureError | undefined {
+  const failures = errors.filter(isApiKeyFailure);
+  return failures.find((failure) => typeof failure.resetAt === 'number') ?? failures[0];
+}
+
 export async function executeZhipuSearch(options: EngineRequest): Promise<EngineOutput> {
   if (options.mode === 'fetch') {
     throw new Error('The zhipu engine does not support page fetch (-u). It searches only.');
@@ -575,7 +585,7 @@ export async function executeZhipuSearch(options: EngineRequest): Promise<Engine
       // the next configured key. Thrown as a plain Error it read as an engine
       // fault, and every key behind the spent one was skipped (seen live,
       // 2026-12-09: a spent plan first, a good key second, one attempt made).
-      const keyFailure = [restError, planError].find(isApiKeyFailure);
+      const keyFailure = pickKeyFailure([restError, planError]);
       if (keyFailure) {
         throw new ApiKeyFailureError(message, keyFailure.kind, keyFailure.resetAt);
       }
