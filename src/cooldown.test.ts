@@ -214,6 +214,40 @@ describe('classifyQuota', () => {
     expect(classifyQuota(new Error('firecrawl rejected the API key (401)'), now)).toBeNull();
     expect(classifyQuota(new Error('request timed out after 1000 ms'), now)).toBeNull();
   });
+
+  // Zhipu answers in Chinese, and its spent-plan wording carries the moment
+  // the plan comes back. That is a better cooldown than any default window.
+  it('holds a spent Zhipu plan until the time its message names', () => {
+    const error = new Error(
+      'zhipu (coding plan) ran out of plan quota (HTTP 429 已达到 7 天使用上限，2026-12-10 18:17:32 后可继续使用。如需超限额按量付费使用，可联系管理员开启超额按量付费。). The account has no coding-plan package left, or none at all.',
+    );
+    const until = classifyQuota(error, now);
+    expect(until?.toISOString()).toBe('2026-12-10T10:17:32.000Z');
+  });
+
+  it('holds an empty Zhipu balance for the default window', () => {
+    const until = classifyQuota(
+      new Error(
+        'zhipu (REST) has no search balance (1113). {"error":{"code":"1113","message":"余额不足或无可用资源包,请充值。"}}',
+      ),
+      now,
+    );
+    expect(until?.getTime()).toBe(now.getTime() + DEFAULT_COOLDOWN_MS);
+  });
+
+  // Left alone on purpose: that engine reads its own plan cap as a transient
+  // rate limit with one short retry, and the Chinese quota wording must not
+  // turn it into an hour-long cooldown.
+  it('keeps reading the MiniMax plan-cap wording as a transient rate limit', () => {
+    expect(
+      classifyQuota(
+        new Error(
+          'minimax-websearch returned 429 Too Many Requests. {"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)"}}',
+        ),
+        now,
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('cooling window', () => {

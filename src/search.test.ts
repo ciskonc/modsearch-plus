@@ -217,6 +217,106 @@ describe('per-engine API key rotation', () => {
     },
   );
 
+  it('zhipu auto: rotates to the next key when both channels refuse the first one', async () => {
+    // The shape the live server answered with on 2026-12-09: the plan MCP
+    // returns HTTP 200 and writes the spent 7-day quota in Chinese into the
+    // tool result; the balance API answers 1113. That pair used to arrive here
+    // as a plain Error — an engine fault — so the good key behind the spent one
+    // was never tried.
+    const mcpCallsByKey = new Map<string, number>();
+    const sent: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        const key = ((init.headers as Record<string, string>).authorization ?? '').replace(
+          /^Bearer /,
+          '',
+        );
+        const isMcp = String(url).includes('/mcp/');
+        sent.push(`${isMcp ? 'mcp' : 'rest'}:${key}`);
+        const respond = (status: number, body: unknown) => {
+          const ok = status < 400;
+          const headers = new Headers(ok && isMcp ? { 'mcp-session-id': 'session' } : {});
+          return {
+            ok,
+            status,
+            statusText: ok ? 'OK' : 'Refused',
+            headers,
+            text: async () => JSON.stringify(body),
+            json: async () => body,
+          } as unknown as Response;
+        };
+        if (!isMcp) {
+          return key === 'spent-key'
+            ? respond(429, { error: { code: '1113', message: '余额不足或无可用资源包,请充值。' } })
+            : respond(200, { search_result: [] });
+        }
+        const seen = (mcpCallsByKey.get(key) ?? 0) + 1;
+        mcpCallsByKey.set(key, seen);
+        if (seen === 1) {
+          return respond(200, {
+            jsonrpc: '2.0',
+            id: 1,
+            result: {
+              protocolVersion: '2024-11-05',
+              capabilities: {},
+              serverInfo: { name: 'mcp-web-search-prime' },
+            },
+          });
+        }
+        if (key === 'spent-key') {
+          return respond(200, {
+            jsonrpc: '2.0',
+            id: 2,
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: 'MCP error -429: 已达到 7 天使用上限，2026-12-10 18:17:32 后可继续使用。',
+                },
+              ],
+            },
+          });
+        }
+        return respond(200, {
+          jsonrpc: '2.0',
+          id: 2,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify(
+                  JSON.stringify([
+                    { title: 'Plan hit', link: 'https://example.com/plan', content: 'snippet' },
+                  ]),
+                ),
+              },
+            ],
+          },
+        });
+      }),
+    );
+
+    const result = await runSearch({
+      query: 'q',
+      engine: 'zhipu',
+      config: { engines: { zhipu: { apiKey: 'spent-key,fresh-key' } } },
+      env: BARE_ENV,
+      timeoutMs: 20_000,
+    });
+
+    // The spent key paid for the plan handshake, the plan call and the balance
+    // call; the fresh key answered on the plan and never touched the balance.
+    expect(sent.filter((entry) => entry.endsWith(':spent-key'))).toHaveLength(3);
+    expect(sent.filter((entry) => entry.endsWith(':fresh-key'))).toHaveLength(2);
+    expect(result.results[0].attempts).toMatchObject([
+      { engine: 'zhipu', keyIndex: 0, ok: false },
+      { engine: 'zhipu', keyIndex: 1, ok: true },
+    ]);
+    expect(result.results[0].warnings.join(' ')).toContain('Rotated to zhipu API key 2');
+  });
+
   it('does not try another key after a network failure', async () => {
     const fetchMock = vi.fn(async () => {
       throw new Error('network unavailable');

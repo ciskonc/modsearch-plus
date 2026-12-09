@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitApiKeys } from './apiKeys.ts';
+import { isQuotaFailureMessage, splitApiKeys } from './apiKeys.ts';
 
 describe('splitApiKeys', () => {
   it('trims comma-separated keys, preserves order, and drops empty items', () => {
@@ -10,5 +10,51 @@ describe('splitApiKeys', () => {
     ]);
     expect(splitApiKeys(', ,')).toEqual([]);
     expect(splitApiKeys(undefined)).toEqual([]);
+  });
+
+  // No supported engine issues a key with whitespace in it, so whitespace
+  // separates as well as a comma does. Keys pasted one per line, or copied
+  // side by side with a space between, used to arrive as one malformed key.
+  it('splits on spaces, tabs, and line breaks as well as commas', () => {
+    expect(splitApiKeys('first-key second-key')).toEqual(['first-key', 'second-key']);
+    expect(splitApiKeys('first-key\nsecond-key\n\nthird-key')).toEqual([
+      'first-key',
+      'second-key',
+      'third-key',
+    ]);
+    expect(splitApiKeys('first-key,\nsecond-key \t third-key')).toEqual([
+      'first-key',
+      'second-key',
+      'third-key',
+    ]);
+    expect(splitApiKeys(' \t\n')).toEqual([]);
+  });
+});
+
+describe('isQuotaFailureMessage', () => {
+  it('reads the English quota wording', () => {
+    expect(isQuotaFailureMessage('You have exceeded your credits limit.')).toBe(false);
+    expect(isQuotaFailureMessage('insufficient balance')).toBe(true);
+    expect(isQuotaFailureMessage('quota exceeded')).toBe(true);
+  });
+
+  // Zhipu answers in Chinese: the balance API says the account is empty, the
+  // plan MCP says the plan's usage cap is reached. Neither was read as a
+  // spent quota, so a spent key was neither cooled nor rotated past.
+  it('reads the Chinese wording Zhipu answers with', () => {
+    expect(isQuotaFailureMessage('余额不足或无可用资源包,请充值。')).toBe(true);
+    expect(
+      isQuotaFailureMessage('已达到 7 天使用上限，2026-12-10 18:17:32 后可继续使用。如需超限额按量付费使用，可联系管理员开启超额按量付费。'),
+    ).toBe(true);
+    expect(isQuotaFailureMessage('账户已欠费，请充值后重试。')).toBe(true);
+  });
+
+  // MiniMax's plan-cap wording is deliberately left alone: that engine treats
+  // it as a transient rate limit with one short retry, and this change must
+  // not turn it into an hour-long cooldown.
+  it('does not read the MiniMax plan-cap wording as a spent quota', () => {
+    expect(
+      isQuotaFailureMessage('已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)'),
+    ).toBe(false);
   });
 });

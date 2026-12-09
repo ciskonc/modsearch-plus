@@ -17,7 +17,12 @@
 // Both transports search only (no page fetch) and return structured hits with
 // no model in the loop, so summaries are mechanical. A coding-plan key is NOT
 // valid for the REST API: an unfunded account answers 429 with code 1113.
-import { ApiKeyFailureError, isQuotaFailureMessage, splitApiKeys } from '../util/apiKeys.ts';
+import {
+  ApiKeyFailureError,
+  isApiKeyFailure,
+  isQuotaFailureMessage,
+  splitApiKeys,
+} from '../util/apiKeys.ts';
 import { normalizePublishedAt } from '../util/paths.ts';
 import { redactSecrets } from '../util/redact.ts';
 import { requestText } from '../util/timedRequest.ts';
@@ -274,7 +279,24 @@ async function rpc(
   );
   if (!response.ok) {
     const detail = redactSecrets(text.trim(), [...secrets, url]);
-    throw new Error(`zhipu (coding plan) returned ${response.status} ${response.statusText}.${detail ? ` ${detail}` : ''}`);
+    const message = `zhipu (coding plan) returned ${response.status} ${response.statusText}.${detail ? ` ${detail}` : ''}`;
+    // A refusal the server states by status is about the key: a rejected key,
+    // a spent plan, a key the plan is holding back. Every status used to be a
+    // plain Error, which the search loop reads as an engine fault and answers
+    // by moving to another engine instead of the next key.
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiKeyFailureError(
+        `${message} The coding-plan MCP only accepts a plan key.`,
+        'auth',
+      );
+    }
+    if (response.status === 402 || isQuotaFailureMessage(detail)) {
+      throw new ApiKeyFailureError(`zhipu (coding plan) ran out of plan quota: ${message}`, 'quota');
+    }
+    if (response.status === 429) {
+      throw new ApiKeyFailureError(`${message} The plan is holding this key back for now.`, 'rate');
+    }
+    throw new Error(message);
   }
   let payloadText = text;
   if (text.includes('data:')) {
@@ -546,7 +568,18 @@ export async function executeZhipuSearch(options: EngineRequest): Promise<Engine
     } catch (restError) {
       const planNote = planError instanceof Error ? planError.message : String(planError);
       const restMessage = restError instanceof Error ? restError.message : String(restError);
-      throw new Error(`${restMessage} (coding-plan channel also failed: ${planNote})`);
+      const message = `${restMessage} (coding-plan channel also failed: ${planNote})`;
+      // Both channels refused this key. When either refusal was about the key
+      // itself — a spent plan, an empty balance, a rejected key — the failure
+      // has to stay a key failure: that is what tells the search loop to try
+      // the next configured key. Thrown as a plain Error it read as an engine
+      // fault, and every key behind the spent one was skipped (seen live,
+      // 2026-12-09: a spent plan first, a good key second, one attempt made).
+      const keyFailure = [restError, planError].find(isApiKeyFailure);
+      if (keyFailure) {
+        throw new ApiKeyFailureError(message, keyFailure.kind, keyFailure.resetAt);
+      }
+      throw new Error(message);
     }
   }
 }

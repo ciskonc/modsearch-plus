@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiKeyFailureError } from '../util/apiKeys.ts';
 import { executeZhipuSearch, resolveChannel, zhipuProvider } from './zhipu.ts';
 import { resolveEngine } from './index.ts';
 
@@ -227,6 +228,93 @@ describe('the zhipu channel setting picks the transport', () => {
     await expect(executeZhipuSearch(searchRequest({ channel: 'coding' }))).rejects.toThrow(
       /ran out of plan quota/,
     );
+  });
+
+  // Both channels refusing the same key used to be re-thrown as a plain
+  // Error. The search loop reads a plain Error as an engine fault: it moved on
+  // to the next ENGINE and never tried the next KEY. A spent plan plus an
+  // empty balance is a fact about that one key (seen live, 2026-12-09).
+  it('auto keeps it a key failure when both channels refuse the key', async () => {
+    mockFetchSequence([
+      INIT_RESPONSE,
+      {
+        body: {
+          jsonrpc: '2.0',
+          id: 2,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'MCP error -429: 已达到 7 天使用上限，2026-12-10 18:17:32 后可继续使用。如需超限额按量付费使用，可联系管理员开启超额按量付费。',
+              },
+            ],
+          },
+        },
+      },
+      {
+        ok: false,
+        status: 429,
+        statusText: 'Too Many Requests',
+        body: { error: { code: '1113', message: '余额不足或无可用资源包,请充值。' } },
+      },
+    ]);
+    const failure = await executeZhipuSearch(searchRequest({ channel: 'auto' })).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(ApiKeyFailureError);
+    expect((failure as Error).message).toMatch(/coding-plan channel also failed/);
+  });
+
+  it('auto still reports an engine fault when neither refusal is about the key', async () => {
+    mockFetchSequence([
+      { ok: false, status: 500, statusText: 'Server Error', body: { error: 'upstream down' } },
+      { ok: false, status: 500, statusText: 'Server Error', body: { error: 'upstream down' } },
+    ]);
+    const failure = await executeZhipuSearch(searchRequest({ channel: 'auto' })).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).not.toBeInstanceOf(ApiKeyFailureError);
+    expect((failure as Error).message).toMatch(/coding-plan channel also failed/);
+  });
+
+  it('reads the spent plan the server writes in Chinese inside a tool result', async () => {
+    mockFetchSequence([
+      INIT_RESPONSE,
+      {
+        body: {
+          jsonrpc: '2.0',
+          id: 2,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'MCP error -429: 已达到 7 天使用上限，2026-12-10 18:17:32 后可继续使用。',
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    const failure = await executeZhipuSearch(searchRequest({ channel: 'coding' })).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(ApiKeyFailureError);
+  });
+
+  it('treats an HTTP-level refusal from the plan MCP as a key failure', async () => {
+    mockFetchSequence([
+      { ok: false, status: 401, statusText: 'Unauthorized', body: { error: 'invalid api key' } },
+    ]);
+    const failure = await executeZhipuSearch(searchRequest({ channel: 'coding' })).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(ApiKeyFailureError);
   });
 });
 

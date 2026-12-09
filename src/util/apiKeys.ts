@@ -3,9 +3,12 @@ export function splitApiKeys(value: string | undefined | null): string[] {
   if (typeof value !== 'string') {
     return [];
   }
+  // No supported engine issues a key with whitespace inside it, so a space, a
+  // tab or a line break separates two keys as well as a comma does. Keys pasted
+  // one per line, or copied side by side with a space between, used to arrive
+  // here as one malformed key.
   return value
-    .split(',')
-    .map((key) => key.trim())
+    .split(/[,\s]+/)
     .filter((key) => key.length > 0);
 }
 
@@ -45,6 +48,13 @@ const QUOTA_FAILURE_PATTERNS = [
   /\b(?:out of|insufficient|not enough)\s+(?:account\s+)?(?:balance|credits?)\b/i,
   /\b(?:balance|credits?)\s+(?:is\s+)?(?:insufficient|exhausted|depleted|empty|too low|used up)\b/i,
   /\b(?:credit|usage)\s+(?:limit|cap)\s+(?:reached|exceeded)\b/i,
+  // Zhipu answers in Chinese: an empty balance ("余额不足或无可用资源包") and
+  // a plan whose usage cap is reached ("已达到 7 天使用上限"). Only Zhipu's
+  // wording is listed — MiniMax's plan-cap message ("用量上限") stays a
+  // transient rate limit for that engine.
+  /余额不足|无可用资源包|欠费/,
+  /使用上限/,
+  /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 
 /** Whether foreign response text specifically describes an exhausted quota. */

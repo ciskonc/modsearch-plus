@@ -289,13 +289,31 @@ export function parseResetDuration(message: string): number | null {
   return (hours * 3600 + minutes * 60 + seconds) * 1000;
 }
 
+/**
+ * The reset moment a vendor writes as a wall-clock time in its message, as an
+ * epoch timestamp or null. Zhipu names it in Beijing time: "2026-12-10
+ * 18:17:32 后可继续使用". A cooldown that ends before that moment only buys
+ * another refused request, so the stated time beats every default window.
+ */
+export function parseStatedResetTime(message: string): number | null {
+  const match = /(20\d{2}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*后(?:可)?(?:继续|恢复)/.exec(
+    message,
+  );
+  if (!match) {
+    return null;
+  }
+  const clock = match[2].split(':').length === 2 ? `${match[2]}:00` : match[2];
+  const epoch = Date.parse(`${match[1]}T${clock}+08:00`);
+  return Number.isFinite(epoch) ? epoch : null;
+}
+
 // Failure-wording classes shared by classifyQuota and isTransientRateLimit, so
 // both read the same message the same way: what one treats as transient the
 // other must not treat as a spent budget.
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
 const QUOTA =
-  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in/i;
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|使用上限/i;
 
 /**
  * Whether a failure reads as a transient per-second rate limit — the vendor
@@ -349,6 +367,11 @@ export function classifyQuota(error: unknown, now: Date): Date | null {
       : undefined;
   if (statedResetAt !== undefined && statedResetAt > now.getTime()) {
     return new Date(statedResetAt);
+  }
+  // A vendor may also write the moment into the message itself.
+  const statedInMessage = parseStatedResetTime(message);
+  if (statedInMessage !== null && statedInMessage > now.getTime()) {
+    return new Date(statedInMessage);
   }
   const resetMs = parseResetDuration(message);
   const fallbackMs = monthlyQuota ? MONTHLY_COOLDOWN_MS : DEFAULT_COOLDOWN_MS;
