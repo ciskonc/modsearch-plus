@@ -225,6 +225,18 @@ describe('classifyQuota', () => {
     expect(until?.toISOString()).toBe('2026-12-10T10:17:32.000Z');
   });
 
+  it('reads the 5-hour plan window the same way', () => {
+    // Seen live on 2026-12-09: the plan also has a rolling 5-hour cap, worded
+    // like the 7-day one, and the key was held until exactly the stated minute.
+    const until = classifyQuota(
+      new Error(
+        'zhipu (coding plan) ran out of plan quota (HTTP 429 已达到 5 小时使用上限，2026-12-09 19:43:22 后可继续使用。). The account has no coding-plan package left, or none at all.',
+      ),
+      now,
+    );
+    expect(until?.toISOString()).toBe('2026-12-09T11:43:22.000Z');
+  });
+
   it('holds an empty Zhipu balance for the default window', () => {
     const until = classifyQuota(
       new Error(
@@ -263,6 +275,12 @@ describe('classifyQuota', () => {
     ).toBeNull();
     expect(
       classifyQuota(new Error('zhipu returned 429. 您的用量快要达到使用上限。'), now),
+    ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 预计将超过使用上限。'), now),
+    ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 可能达到使用上限。'), now),
     ).toBeNull();
   });
 

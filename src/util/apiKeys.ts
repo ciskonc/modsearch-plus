@@ -53,8 +53,12 @@ const QUOTA_FAILURE_PATTERNS = [
   /余额不足|无可用资源包|欠费/,
   // The cap has to be one the account has reached ("已达到 7 天使用上限"): a
   // plain "每日使用上限为 100 次" is a per-day rate limit, and "即将达到使用
-  // 上限" a warning about one not reached yet. Both stay rate limits.
-  /(?<!即将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
+  // 上限" a warning about one not reached yet. Both stay rate limits. The
+  // adverbs are listed rather than the reached markers, because the cost of
+  // the two mistakes is not the same: a warning cooled for 45 minutes is an
+  // inconvenience, a reached cap read as transient keeps a spent key first in
+  // line. "将" alone also covers "即将" and "将要".
+  /(?<!将)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 
