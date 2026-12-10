@@ -1004,16 +1004,23 @@ function applyCardSettings(patch) {
       }
       named.add(engine);
       const holders = fileKeysFor(engine, config);
-      // A chain position for an engine the file never configured stays a
+      // A chain position for a KEYED engine the file never configured stays a
       // position on the card only. Writing `{ priority: N }` here used to
       // mint a config entry out of thin air, which flipped an engine the user
       // never set up (an uninstalled grok-cli, an unsigned-in antigravity-cli)
       // into the automatic chain with no enabled:false to hold it back.
-      if (holders.length === 0) {
+      //
+      // A keyless engine (firecrawl, keenable, youcom) is different: it needs
+      // no key and is in the chain by default, so a priority entry cannot
+      // switch it on — and skipping it lost the drag: the card showed the new
+      // order, the file kept none of it, and the next load restored the
+      // built-in one. Its position is written under its own name.
+      const keyless = KEYLESS_ENGINES.includes(engine);
+      if (holders.length === 0 && !keyless) {
         return;
       }
       position += 1;
-      const target = holders[holders.length - 1];
+      const target = holders.length > 0 ? holders[holders.length - 1] : engine;
       if (config.engines[target] !== undefined && !isPlainObject(config.engines[target])) {
         throw new Error(`the "engines.${target}" entry of the config file is not an object`);
       }

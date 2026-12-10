@@ -858,6 +858,53 @@ describe('dsh settings card route', () => {
     );
   });
 
+  it('keeps the position of a keyless engine the file never mentioned', async () => {
+    // firecrawl, keenable and youcom need no key, so the file often has no
+    // entry for them. Their drag position used to be skipped for that reason
+    // alone: the card showed the new order, the file kept none of it, and the
+    // next load put them back in the built-in order (reported from live use,
+    // 2026-12-09). A priority alone does not switch them on — they are on by
+    // default — so writing it changes nothing but the order.
+    await withConfig(
+      { engines: { zhipu: { apiKey: 'zai-c' } } },
+      async (handler, file) => {
+        const { status } = await callRoute(
+          handler,
+          postOf({ order: ['youcom', 'zhipu', 'keenable', 'firecrawl'] }),
+        );
+        expect(status).toBe(200);
+        const saved = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        expect(saved.engines.youcom).toEqual({ priority: 1 });
+        expect(saved.engines.zhipu).toEqual({ apiKey: 'zai-c', priority: 2 });
+        expect(saved.engines.keenable).toEqual({ priority: 3 });
+        expect(saved.engines.firecrawl).toEqual({ priority: 4 });
+      },
+    );
+  });
+
+  it('still writes no entry for a keyed engine the file never configured', async () => {
+    // The guard the keyless change must not break: a keyed engine with no
+    // entry (no key, maybe no binary) stays off the file. Writing
+    // `{ priority: N }` for it would switch it into the automatic chain.
+    await withConfig(
+      { engines: { zhipu: { apiKey: 'zai-c' } } },
+      async (handler, file) => {
+        const { status } = await callRoute(
+          handler,
+          postOf({ order: ['exa', 'grok-cli', 'zhipu'] }),
+        );
+        expect(status).toBe(200);
+        const saved = JSON.parse(fs.readFileSync(file, 'utf-8'));
+        expect(saved.engines.exa).toBeUndefined();
+        expect(saved.engines['grok-cli']).toBeUndefined();
+        // A skipped engine takes no position, as before: the configured ones
+        // keep a consecutive order, and an unconfigured keyed engine is not
+        // in the chain at all.
+        expect(saved.engines.zhipu.priority).toBe(1);
+      },
+    );
+  });
+
   it('removes a cleared endpoint override instead of writing an official default', async () => {
     await withConfig(
       {
