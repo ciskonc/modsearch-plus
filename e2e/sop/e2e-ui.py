@@ -718,23 +718,7 @@ def _open_card(ctx):
         expect(page.locator('button[aria-label="插件"], button[aria-label="Plugins"]').first).to_be_visible(timeout=20000)
     except (PWTimeoutError, AssertionError):
         pass
-    dialog = page.locator('[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"]')
-    for attempt in range(3):
-        # The first-run dialog mounts a moment after the page paints, so a
-        # mask check that runs too early sees no mask and lets the dialog
-        # cover the page afterwards. Wait for the dialog itself before
-        # deciding that there is none.
-        try:
-            expect(dialog.first).to_be_visible(timeout=6000)
-        except (PWTimeoutError, AssertionError):
-            break
-        _nav_click(dialog, timeout=4000)
-        try:
-            expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
-            break
-        except (PWTimeoutError, AssertionError):
-            if attempt == 2:
-                raise Blocked("first-run welcome dialog is still covering the page")
+    _dismiss_first_run(ctx)
     # The plugin list loads its rows after the navigation: wait for the
     # bundle's own row button instead of guessing a delay.
     row = page.locator('button[aria-label="查看 modsearch-plus"], button[aria-label="View modsearch-plus"], button[aria-label="查看 @ciskonc/modsearch"], button[aria-label="View @ciskonc/modsearch"]')
@@ -745,18 +729,14 @@ def _open_card(ctx):
         except (PWTimeoutError, AssertionError):
             raise Blocked("sidebar Plugins entry was not found")
         if not _nav_click(nav, timeout=8000):
-            # The click was blocked, most likely by the welcome mask that
+            # The click was blocked, most likely by a first-run mask that
             # mounted after the check above. Dismiss it and try again.
             try:
-                expect(dialog.first).to_be_visible(timeout=2000)
+                expect(page.locator('[role="dialog"]').first).to_be_visible(timeout=2000)
             except (PWTimeoutError, AssertionError):
                 pass
             else:
-                _nav_click(dialog, timeout=4000)
-                try:
-                    expect(page.locator('div[class*="_mask_"]')).to_have_count(0, timeout=6000)
-                except (PWTimeoutError, AssertionError):
-                    pass
+                _dismiss_first_run(ctx)
             continue
         try:
             expect(row.first).to_be_visible(timeout=12000)
@@ -775,6 +755,58 @@ def _open_card(ctx):
     ctx["cardLoad"] = outcome
     if outcome == "timeout":
         raise Blocked("ModSearch card did not finish loading (timeout)")
+
+
+def _dismiss_first_run(ctx):
+    """Clear the first-run dialogs a fresh DSH home opens, with real clicks.
+
+    DSH 0.2.2-rc.5 opens two in a row: a preview notice whose only button is
+    "继续", then a "开始使用" dialog with a close button. A close-only
+    selector never saw the first one, read the mask as "no dialog", and every
+    later navigation click timed out behind it. The read state lives in the
+    browser only, so a fresh context meets both again on every run.
+
+    A dialog is dismissed by its close button when it has one, otherwise by its
+    one "继续" button; nothing else in a dialog is ever clicked. The loop ends
+    when no dialog and no mask are left, and is blocked when clicks stop
+    helping.
+    """
+    import re
+    page = ctx["page"]
+    any_dialog = page.locator('[role="dialog"]')
+    mask = page.locator('div[class*="_mask_"]')
+    closer = page.locator(
+        '[role="dialog"] button[aria-label="关闭"], [role="dialog"] button[aria-label="Close"],'
+        ' [role="dialog"] button:has-text("×"), [role="dialog"] button:has-text("✕")'
+    )
+    advancer = any_dialog.get_by_role(
+        "button", name=re.compile(r"^(继续|Continue|开始使用|Get started)$")
+    )
+    for attempt in range(6):
+        # The first dialog mounts a moment after the page paints, so a check
+        # that runs too early sees none and lets it cover the page afterwards.
+        # Wait for a dialog itself before deciding that there is none.
+        try:
+            expect(any_dialog.first).to_be_visible(timeout=6000 if attempt == 0 else 3000)
+        except (PWTimeoutError, AssertionError):
+            # No dialog: done when the mask is gone too. A mask that outlived
+            # its dialog still covers the page, so that case keeps trying.
+            if mask.count() == 0:
+                return
+            continue
+        locator = (closer if closer.count() > 0 else advancer).first
+        try:
+            locator.click(timeout=4000)
+        except (PWTimeoutError, AssertionError):
+            pass
+        try:
+            expect(mask).to_have_count(0, timeout=6000)
+            expect(any_dialog).to_have_count(0, timeout=6000)
+        except (PWTimeoutError, AssertionError):
+            continue
+        return
+    raise Blocked("first-run dialogs are still covering the page")
+
 
 def _card_ready(ctx):
     """Open the card and require the loaded state."""

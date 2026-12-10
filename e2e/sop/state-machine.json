@@ -28,8 +28,8 @@
     },
     "note": {
       "candidates": [
-        "div:has(> button:text-is(\"放弃修改\")) > [role=\"status\"]",
-        "div:has(> button:text-is(\"Discard\")) > [role=\"status\"]",
+        "div:has(> button:text-is(\"放弃修改\")) [role=\"status\"]",
+        "div:has(> button:text-is(\"Discard\")) [role=\"status\"]",
         "span[role=\"status\"]:has-text(\"加载失败\")",
         "span[role=\"status\"]:has-text(\"Load failed\")",
         "div:has(> [role=\"status\"]) > [role=\"status\"]"
