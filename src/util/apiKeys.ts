@@ -54,21 +54,40 @@ const QUOTA_FAILURE_PATTERNS = [
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 
-// A usage cap the message says was reached. Chinese, and Zhipu's shape.
-const CAP_REACHED = /(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/;
-
-// Words that announce a cap the account has NOT reached yet. They are looked
-// for anywhere in the clause before the verb: a lookbehind only sees the
-// characters next to the verb, so a list of adverbs there let "预计明日达到
-// 使用上限" through, while "将要达到" had "要" next to the verb and needed a
-// rule of its own. A time phrase AFTER the verb ("…使用上限，明日 18:00 后
-// 可继续使用") says when a reached cap lifts, and is not a warning.
+// A usage cap the message says was reached: the verb and, within the same
+// clause, "使用上限". Chinese, and Zhipu's shape.
+const CAP_VERB = /(?:达到|超过|超出)[^。；;\n，,、]{0,24}使用上限/g;
+// The words of the clause a verb ends, up to the verb itself.
+const CAP_CLAUSE_BEFORE = /[^。；;\n，,、]*$/;
+// "…已达到": the clause states the cap as reached, whatever stands before "已".
+const CAP_DONE = /(?:已|已经)$/;
+// Words that announce a cap the account has NOT reached yet. They are read in
+// the clause before the verb and never across a comma or a full stop. A
+// lookbehind sees only the characters next to the verb, so a list of adverbs
+// there let "预计明日达到使用上限" through, while "将要达到" needed a rule of its
+// own; and a window of any fixed width before the verb read "未充值账户已达到
+// 使用上限" as "未达到", which kept a spent key first in line. The done marker
+// is read first, so such a clause is a reached cap; only a clause that carries
+// a warning word and no "已" is one not reached. A time phrase AFTER the verb
+// ("…使用上限，明日 18:00 后可继续使用") says when a reached cap lifts.
 const CAP_APPROACHING =
-  /(?:即将|将要|快要|快到|接近|马上|可能|就要|或将|预计|明日|将会|很快|不久|尚未|未|将)[^。；;\n]{0,12}(?:达到|超过|超出)/;
+  /(?:即将|将要|快要|快到|接近|马上|可能|就要|或将|预计|明日|明天|将会|很快|不久|尚未|未|将|就会|眼看)[^。；;\n，,、]{0,12}$/;
 
-/** Whether a message says a usage cap was reached, not merely approached. */
+/**
+ * Whether a message says a usage cap was reached, not merely approached. Any
+ * clause that states a reached cap counts, even next to one that warns.
+ */
 export function isReachedUsageCap(message: string): boolean {
-  return CAP_REACHED.test(message) && !CAP_APPROACHING.test(message);
+  for (const match of message.matchAll(CAP_VERB)) {
+    const before = message.slice(0, match.index ?? 0).match(CAP_CLAUSE_BEFORE)?.[0] ?? '';
+    if (CAP_DONE.test(before)) {
+      return true;
+    }
+    if (!CAP_APPROACHING.test(before)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether foreign response text specifically describes an exhausted quota. */

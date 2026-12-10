@@ -71,6 +71,10 @@ describe('isQuotaFailureMessage', () => {
       '预计明日达到使用上限。',
       '尚未达到使用上限。',
       '未达到使用上限。',
+      // Still more ways to say "not yet".
+      '不出意外明天就会达到使用上限。',
+      '预料将达到使用上限。',
+      '届时将超过使用上限。',
     ]) {
       expect(isQuotaFailureMessage(warning), warning).toBe(false);
     }
@@ -81,6 +85,14 @@ describe('isQuotaFailureMessage', () => {
       // A time phrase after the verb says when the cap lifts, not that it is
       // still ahead.
       '已达到 5 小时使用上限，2026-12-09 19:43:22 后可继续使用。',
+      // A reached cap whose clause happens to hold a word from the warning
+      // list before the "已": read by a window before the verb, each of these
+      // was taken for a warning and the spent key stayed first in line
+      // (found by an adversarial review of the first cut, 2026-12-10).
+      '未充值账户已达到 7 天使用上限',
+      '将按量计费，已超出使用上限',
+      '接近上限后已达到使用上限',
+      '账户未实名认证，已达到 7 天使用上限',
     ]) {
       expect(isQuotaFailureMessage(reached), reached).toBe(true);
     }

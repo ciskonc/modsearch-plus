@@ -288,6 +288,19 @@ describe('classifyQuota', () => {
     expect(
       classifyQuota(new Error('zhipu returned 429. 尚未达到使用上限。'), now),
     ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 不出意外明天就会达到使用上限。'), now),
+    ).toBeNull();
+    // A reached cap is held even when its clause holds a warning word before
+    // the "已": read as a warning, the spent key stayed first in line.
+    expect(
+      classifyQuota(
+        new Error(
+          'zhipu returned 429. 账户未实名认证，已达到 5 小时使用上限，2026-12-09 19:43:22 后可继续使用。',
+        ),
+        now,
+      )?.toISOString(),
+    ).toBe('2026-12-09T11:43:22.000Z');
   });
 
   it('skips a stated reset time that has already passed for the next one', () => {
