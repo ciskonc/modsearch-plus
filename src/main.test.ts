@@ -308,6 +308,35 @@ describe('search flags', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it('keeps the engine error when the -o file cannot be written', async () => {
+    // The write now happens inside the failure branch, so a bad path throws
+    // there. Thrown loose, it replaced the error that named the engines: the
+    // caller saw a Node stack trace and no reason (found by an adversarial
+    // review, 2026-12-10). The engine failure is the news; the file problem
+    // is reported beside it.
+    const { SourceRunError } = await vi.importActual<typeof import('./search.ts')>('./search.ts');
+    // A directory cannot be opened for writing.
+    const outputPath = tempDir('modsearch-o-flag-dir-');
+    const failure = new SourceRunError(
+      'Every engine for the web source failed.\n  - tavily: 401',
+      [{ engine: 'tavily', ok: false, error: '401', durationSeconds: 0.1 }],
+      'web',
+    );
+    const { stdout, stderr, loading } = await runCli(
+      ['-q', 'anything', '-o', outputPath],
+      Promise.resolve(),
+      async () => {
+        throw failure;
+      },
+    );
+    await loading;
+    const err = String(stderr.mock.calls.map((call) => call[0]).join(''));
+    expect(err).toContain('Error: Every engine for the web source failed.');
+    expect(err).toContain(`could not write ${outputPath}`);
+    expect(String(stdout.mock.calls.map((call) => call[0]).join(''))).not.toContain('Wrote');
+    expect(process.exitCode).toBe(1);
+  });
+
   it('prints no envelope for a failure that is not an engine failure', async () => {
     // A bad flag or a config problem is the CLI's own error, not a source's
     // result: stdout stays empty so a caller does not parse a result that

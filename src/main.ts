@@ -168,6 +168,7 @@ program
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      let unwritableOutput: string | null = null;
       // A serial run whose one source ran out of engines used to leave stdout
       // empty and say why on stderr only — while the same failure under
       // --parallel answered with a JSON envelope. A caller that parses stdout
@@ -191,14 +192,24 @@ program
           // it found nothing and had to parse stderr. It gets the same
           // envelope stdout would carry, and stdout keeps the receipt.
           const outputPath = path.resolve(options.output);
-          fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-          fs.writeFileSync(outputPath, JSON.stringify(envelope, null, 2), 'utf-8');
-          await writeFully(
-            process.stdout,
-            `Wrote ${outputPath} (mode=${envelope.mode}, ${envelope.results.length} source(s), status=${envelope.results
-              .map((entry) => entry.status)
-              .join('/')}).\n`,
-          );
+          try {
+            fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+            fs.writeFileSync(outputPath, JSON.stringify(envelope, null, 2), 'utf-8');
+            await writeFully(
+              process.stdout,
+              `Wrote ${outputPath} (mode=${envelope.mode}, ${envelope.results.length} source(s), status=${envelope.results
+                .map((entry) => entry.status)
+                .join('/')}).\n`,
+            );
+          } catch (writeError) {
+            // The engine failure is the news. A file that could not be
+            // written is reported beside it, after it — never instead of it:
+            // thrown loose from here, it replaced the error that named the
+            // engines with a stack trace.
+            unwritableOutput = `Error: could not write ${outputPath}: ${
+              writeError instanceof Error ? writeError.message : String(writeError)
+            }`;
+          }
         } else {
           await writeFully(process.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
         }
@@ -209,6 +220,9 @@ program
         ? [`Error: ${message}`, `Known engines: ${listEngines().join(', ')}`]
         : [`Error: ${message}`];
       await writeFully(process.stderr, `${lines.join('\n')}\n`);
+      if (unwritableOutput) {
+        await writeFully(process.stderr, `${unwritableOutput}\n`);
+      }
       exitCode = 1;
     }
     // Wait for any pending SIGKILL so an engine that ignored SIGTERM is not
