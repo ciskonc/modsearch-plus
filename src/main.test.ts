@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanupTempDirs, withTempHome } from './testing/helpers.ts';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { cleanupTempDirs, tempDir, withTempHome } from './testing/helpers.ts';
 
 const originalArgv = process.argv;
 const originalElectronDescriptor = Object.getOwnPropertyDescriptor(process.versions, 'electron');
@@ -262,6 +264,48 @@ describe('search flags', () => {
       results: Array<{ source: string }>;
     };
     expect(envelope.results[0]?.source).toBe('web');
+  });
+
+  it('writes the -o file when the run fails too, and leaves a one-line receipt on stdout', async () => {
+    // `-o` was honoured on the success path only. A serial run where nothing
+    // answered printed its envelope to stdout and wrote no file, so a caller
+    // that had asked for the file found nothing and had to parse stderr
+    // (seen live on 2026-12-09: the file was missing while stdout held the
+    // full envelope). The file now gets the same envelope, nested folders
+    // included, and stdout keeps the receipt form the success path uses.
+    const { SourceRunError } = await vi.importActual<typeof import('./search.ts')>('./search.ts');
+    const outputPath = path.join(tempDir('modsearch-o-flag-'), 'nested', 'out.json');
+    const failure = new SourceRunError(
+      'Every engine for the web source failed.\n  - tavily: 401',
+      [{ engine: 'tavily', ok: false, error: '401', durationSeconds: 0.1 }],
+      'web',
+    );
+    const { stdout, stderr, loading } = await runCli(
+      ['-q', 'anything', '-o', outputPath],
+      Promise.resolve(),
+      async () => {
+        throw failure;
+      },
+    );
+    await loading;
+    const onDisk = JSON.parse(fs.readFileSync(outputPath, 'utf-8')) as {
+      mode: string;
+      results: Array<{ source: string; status: string; warnings: string[] }>;
+    };
+    expect(onDisk.mode).toBe('search');
+    expect(onDisk.results[0]).toMatchObject({
+      source: 'web',
+      status: 'unavailable',
+      warnings: ['Every engine for the web source failed.\n  - tavily: 401'],
+    });
+    const out = String(stdout.mock.calls.map((call) => call[0]).join(''));
+    expect(out).toContain(`Wrote ${outputPath}`);
+    expect(out).toContain('status=unavailable');
+    expect(out).not.toContain('"results"');
+    expect(String(stderr.mock.calls.map((call) => call[0]).join(''))).toContain(
+      'Error: Every engine for the web source failed.',
+    );
+    expect(process.exitCode).toBe(1);
   });
 
   it('prints no envelope for a failure that is not an engine failure', async () => {

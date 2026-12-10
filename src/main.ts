@@ -185,7 +185,23 @@ program
           },
           error,
         );
-        await writeFully(process.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
+        if (options.output) {
+          // `-o` is honoured when nothing answered too: the file used to be
+          // written on the success path only, so a caller that had asked for
+          // it found nothing and had to parse stderr. It gets the same
+          // envelope stdout would carry, and stdout keeps the receipt.
+          const outputPath = path.resolve(options.output);
+          fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+          fs.writeFileSync(outputPath, JSON.stringify(envelope, null, 2), 'utf-8');
+          await writeFully(
+            process.stdout,
+            `Wrote ${outputPath} (mode=${envelope.mode}, ${envelope.results.length} source(s), status=${envelope.results
+              .map((entry) => entry.status)
+              .join('/')}).\n`,
+          );
+        } else {
+          await writeFully(process.stdout, `${JSON.stringify(envelope, null, 2)}\n`);
+        }
       }
       // The engine roster belongs on engine problems only: appending it to a
       // bad --max-results read as advice nobody asked for.

@@ -41,7 +41,7 @@ modsearch -q "reactions on X" --source x       # 搜 X，关于 X 的查询会�
 | `-u, --url <url>` | 抓取这个页面，而不是搜索 | |
 | `-s, --source <list>` | 语料：`web`、`x` 或 `web,x` | 由查询判断，否则 `web` |
 | `-e, --engine <name>` | 本次只用这个引擎。失败时直接报错，不换引擎 | 自动 |
-| `-o, --output <path>` | 同时把 JSON 写入文件 | |
+| `-o, --output <path>` | 同时把 JSON 写入文件；全部引擎失败时也会写入（状态为 `unavailable`），脚本无论成败都能从文件读到结果 | |
 | `-m, --model <name>` | 引擎模型 | `gemini-3.8-flash-low` |
 | `--prompt <text>` | 本次运行的附加约束，传给引擎 | |
 | `--max-results <n>` | 搜索结果上限 | `8` |
