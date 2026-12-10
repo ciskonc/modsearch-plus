@@ -12,7 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { canonicalEngineName, cooldownEnabled, type ModsearchConfig } from './config.ts';
-import { ApiKeyFailureError } from './util/apiKeys.ts';
+import { ApiKeyFailureError, isReachedUsageCap } from './util/apiKeys.ts';
 import { clipOnWord, modsearchDataDir } from './util/paths.ts';
 import { redactSecrets } from './util/redact.ts';
 
@@ -312,13 +312,18 @@ export function parseStatedResetTime(message: string, after?: number): number | 
 
 // Failure-wording classes shared by classifyQuota and isTransientRateLimit, so
 // both read the same message the same way: what one treats as transient the
-// other must not treat as a spent budget. The Chinese terms mirror
-// QUOTA_FAILURE_PATTERNS in util/apiKeys.ts: only a usage cap the account has
-// reached is a spent quota — not one it merely has, nor one it is approaching.
+// other must not treat as a spent budget. The Chinese usage-cap wording is
+// read by the same function the key-failure patterns use (isReachedUsageCap),
+// so a cap the account is merely approaching stays a transient limit here too.
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 const MONTHLY_QUOTA = /\bhttp 43[23]\b/i;
 const QUOTA =
-  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费|(?<!将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/i;
+  /quota|out of credit|insufficient (?:balance|credit)|credits? (?:exhausted|used up)|balance|Resets? in|余额不足|无可用资源包|欠费/i;
+
+/** Quota wording, English or Chinese, including a usage cap that was reached. */
+function looksLikeSpentQuota(message: string): boolean {
+  return QUOTA.test(message) || isReachedUsageCap(message);
+}
 
 /**
  * Whether a failure reads as a transient per-second rate limit — the vendor
@@ -332,7 +337,7 @@ export function isTransientRateLimit(error: unknown): boolean {
     return true;
   }
   const message = error instanceof Error ? error.message : String(error);
-  return RATE_LIMITED.test(message) && !(MONTHLY_QUOTA.test(message) || QUOTA.test(message));
+  return RATE_LIMITED.test(message) && !(MONTHLY_QUOTA.test(message) || looksLikeSpentQuota(message));
 }
 
 /**
@@ -356,7 +361,7 @@ export function classifyQuota(error: unknown, now: Date): Date | null {
   // Tavily's monthly plan cap (432) and PAYGO cap (433) are a spent monthly
   // budget carried in the status code, not a per-second blip.
   const monthlyQuota = MONTHLY_QUOTA.test(message);
-  const looksQuota = monthlyQuota || QUOTA.test(message);
+  const looksQuota = monthlyQuota || looksLikeSpentQuota(message);
   if (RATE_LIMITED.test(message) && !looksQuota) {
     return null;
   }

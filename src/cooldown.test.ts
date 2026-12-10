@@ -282,6 +282,12 @@ describe('classifyQuota', () => {
     expect(
       classifyQuota(new Error('zhipu returned 429. 可能达到使用上限。'), now),
     ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 预计明日达到使用上限。'), now),
+    ).toBeNull();
+    expect(
+      classifyQuota(new Error('zhipu returned 429. 尚未达到使用上限。'), now),
+    ).toBeNull();
   });
 
   it('skips a stated reset time that has already passed for the next one', () => {

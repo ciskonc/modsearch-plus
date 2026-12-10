@@ -51,19 +51,27 @@ const QUOTA_FAILURE_PATTERNS = [
   // wording is listed — MiniMax's plan-cap message ("用量上限") stays a
   // transient rate limit for that engine.
   /余额不足|无可用资源包|欠费/,
-  // The cap has to be one the account has reached ("已达到 7 天使用上限"): a
-  // plain "每日使用上限为 100 次" is a per-day rate limit, and "即将达到使用
-  // 上限" a warning about one not reached yet. Both stay rate limits. The
-  // adverbs are listed rather than the reached markers, because the cost of
-  // the two mistakes is not the same: a warning cooled for 45 minutes is an
-  // inconvenience, a reached cap read as transient keeps a spent key first in
-  // line. A lookbehind only sees the characters next to the verb, so "将"
-  // covers "即将" and a bare "将", while "将要" needs its own entry.
-  /(?<!将)(?<!将要)(?<!快要)(?<!快到)(?<!接近)(?<!马上)(?<!可能)(?<!就要)(?<!或将)(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/,
   /(?:额度|配额)(?:已)?(?:不足|用完|用尽|耗尽)/,
 ];
 
+// A usage cap the message says was reached. Chinese, and Zhipu's shape.
+const CAP_REACHED = /(?:达到|超过|超出)[^。；;\n]{0,24}使用上限/;
+
+// Words that announce a cap the account has NOT reached yet. They are looked
+// for anywhere in the clause before the verb: a lookbehind only sees the
+// characters next to the verb, so a list of adverbs there let "预计明日达到
+// 使用上限" through, while "将要达到" had "要" next to the verb and needed a
+// rule of its own. A time phrase AFTER the verb ("…使用上限，明日 18:00 后
+// 可继续使用") says when a reached cap lifts, and is not a warning.
+const CAP_APPROACHING =
+  /(?:即将|将要|快要|快到|接近|马上|可能|就要|或将|预计|明日|将会|很快|不久|尚未|未|将)[^。；;\n]{0,12}(?:达到|超过|超出)/;
+
+/** Whether a message says a usage cap was reached, not merely approached. */
+export function isReachedUsageCap(message: string): boolean {
+  return CAP_REACHED.test(message) && !CAP_APPROACHING.test(message);
+}
+
 /** Whether foreign response text specifically describes an exhausted quota. */
 export function isQuotaFailureMessage(message: string): boolean {
-  return QUOTA_FAILURE_PATTERNS.some((pattern) => pattern.test(message));
+  return QUOTA_FAILURE_PATTERNS.some((pattern) => pattern.test(message)) || isReachedUsageCap(message);
 }

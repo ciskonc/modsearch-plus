@@ -66,10 +66,22 @@ describe('isQuotaFailureMessage', () => {
       '可能达到使用上限。',
       '眼看就要超过使用上限。',
       '或将超过使用上限。',
+      // An adverb list next to the verb could not see these: the warning sits
+      // a whole time phrase away, or is a plain negation.
+      '预计明日达到使用上限。',
+      '尚未达到使用上限。',
+      '未达到使用上限。',
     ]) {
       expect(isQuotaFailureMessage(warning), warning).toBe(false);
     }
-    for (const reached of ['已达到 7 天使用上限', '超出今日使用上限', '已经超过使用上限']) {
+    for (const reached of [
+      '已达到 7 天使用上限',
+      '超出今日使用上限，请明日再试。',
+      '已经超过使用上限',
+      // A time phrase after the verb says when the cap lifts, not that it is
+      // still ahead.
+      '已达到 5 小时使用上限，2026-12-09 19:43:22 后可继续使用。',
+    ]) {
       expect(isQuotaFailureMessage(reached), reached).toBe(true);
     }
   });
