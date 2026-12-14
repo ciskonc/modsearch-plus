@@ -69,6 +69,7 @@ describe('dsh plugin bundle', () => {
 
 interface RegisteredTool {
   name: string;
+  host?: string;
   parameters: unknown;
   output: {
     schema: unknown;
@@ -309,6 +310,20 @@ describe('dsh CLI budgets', () => {
       // before the harness backstop fires its bare abort.
       expect(engineTimeout).toBeLessThan(deadline);
       expect(deadline).toBeLessThan(tool.timeoutMs);
+    }
+  });
+});
+
+describe('dsh tool host mode', () => {
+  it('declares all three tools host-independent, like the shipped web tools', async () => {
+    const { tools } = await load();
+    // The CLI runs on the dsh host and reads its own config there, so a call
+    // takes no execution host. A definition that says nothing is local-host
+    // only: a direct call still ran, but one made from inside a `run_code`
+    // program on a remote execution host failed as HOST_UNSUPPORTED before the
+    // tool ran.
+    for (const name of ['x_search', 'read_page', 'web_search_pro']) {
+      expect(toolNamed(tools, name).host, name).toBe('independent');
     }
   });
 });

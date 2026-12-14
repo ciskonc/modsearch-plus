@@ -188,10 +188,21 @@ function registerSearchProvider(ctx, config) {
  * CLI to Grok Build when it is installed and signed in; otherwise a web
  * engine stands in and the answer is marked degraded, so second-hand evidence
  * is explicit in the canonical value, never silent.
+ *
+ * All three tools this plugin registers declare `host: 'independent'`, the
+ * mode the shipped web_search and web_fetch declare: the CLI runs on the dsh
+ * host and reads its own config file there, so a call takes no execution
+ * host wherever the Session's working directory lives. A definition that says
+ * nothing is local-host only. A direct call still ran, because such a
+ * definition resolves to the local host; but a call from inside a `run_code`
+ * program inherits the program's target, and once the Session had selected a
+ * remote execution host that call failed as HOST_UNSUPPORTED before the tool
+ * ran.
  */
 function registerXSearchTool(ctx) {
   ctx.tools.register({
     name: 'x_search',
+    host: 'independent',
     description:
       'Search X (Twitter) posts through the modsearch bridge. Use for questions about posts, threads, accounts, or discussions on X: what someone posted, reactions to an event, sentiment in a community. Returns structured evidence with a summary, per-post items with URLs, and an uncertainty list. A degraded status means X itself was unreachable and a keyless web search answered second-hand. Run `npx modsearch-plus doctor` to inspect the resolved engines.',
     parameters: {
@@ -265,6 +276,7 @@ function registerXSearchTool(ctx) {
 function registerReadPageTool(ctx) {
   ctx.tools.register({
     name: 'read_page',
+    host: 'independent',
     description:
       'Read one web page through the modsearch bridge and return digested evidence: a summary, the extracted content, outgoing links, uncertainty, and operational warnings such as cloud fetching. Use it over web_fetch when you want the page digested or focused on one question (pass "query"), or when the page is rendered by JavaScript and a plain fetch returns an empty shell. Use web_fetch, where available, when you need the raw page text or the HTTP status code. Private-network URLs are blocked. Page reading needs no engine setup. Run `npx modsearch-plus doctor` to inspect the resolved route.',
     parameters: {
@@ -347,6 +359,7 @@ function aiSettingsOf(config) {
 function registerWebSearchTool(ctx) {
   ctx.tools.register({
     name: 'web_search_pro',
+    host: 'independent',
     description:
       'Multi-mode web search through the modsearch engine chain. Default: the user\'s priority chain, one engine at a time with automatic failover. "engines" pins named engines for this run; "mode": "parallel" fans the query across several whitelisted engines at once and fuses the hits — every engine really bills, so reserve it for deep research. Prefer the plain web_search for ordinary lookups; reach for this one when a task needs a specific engine or cross-checked research.',
     parameters: {
