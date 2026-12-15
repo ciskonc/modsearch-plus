@@ -114,6 +114,8 @@ dsh 网页端没有终端，所以插件自带一张设置卡片。dsh 0.1.6-alp
 
 Tavily、Exa、Firecrawl、Keenable 的官方接口地址内置在 provider 代码里。界面的接口地址只表示覆盖值。留空或清空都会使用内置官方地址，不会把默认 URL 写进配置文件。
 
+「内置搜索工具」一节只有一个复选框：隐藏 dsh 内置的 `web_search`，让模型改用 `web_search_pro`。默认关闭，不向文件写任何东西；开启写入 `hideBuiltinWebSearch: true`，取消勾选会删除这个键。`x_search`、`read_page` 与 dsh 自带的 `web_fetch` 都不受影响。dsh 在向每个 Agent 展示 `web_search` 之前，会先问 web 接缝所选的搜索 provider 是否就绪，ModSearch 按这个开关作答；保存时插件会重新注册 provider，让 dsh 再问一遍——所以工具从每个会话的下一步起离开清单，恢复也是同一条路，无需重启。设置存在配置文件里，重启后仍在，本机所有 profile 共用。
+
 其余设置仍然只走 CLI，包括 `bin`、`allowPrivateNetwork`、`cooldown` 和 `keylessFetch`。卡片保存时会原样带过这些字段，也无法新建它们。
 
 密钥的处理：

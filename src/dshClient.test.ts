@@ -363,6 +363,7 @@ describe('a save carries only what the save is about', () => {
         local: true,
       },
       ai: { allowEngines: false, allowParallel: false },
+      hideBuiltinWebSearch: false,
       // The zhipu billing-channel mode rides in the draft: the engine has one
       // channel, and the row's select edits it.
       channel: 'auto',
@@ -1998,5 +1999,129 @@ describe('the save button says what it will save', () => {
         (node) => node.type === 'button' && node.props['data-dsh-modsearch-save'] === 'true',
       )?.props.title,
     ).toBe('保存这张卡片上的全部未保存修改');
+  });
+});
+
+describe('the built-in web_search switch', () => {
+  // One checkbox in a section of its own, after the AI permissions: it is not
+  // a permission to grant the AI but a tool to take off its list.
+  const HIDDEN = { ...SUMMARY, hideBuiltinWebSearch: true };
+
+  function box(run: Rendered): Node | undefined {
+    return run.nodes.find(
+      (node) =>
+        node.type === 'input' && node.props['data-dsh-modsearch-hide-builtin'] === 'true',
+    );
+  }
+
+  it('renders the switch from the file: off by default, on when the file hides the tool', () => {
+    expect(box(render(SUMMARY))?.props.checked).toBe(false);
+    expect(box(render(HIDDEN))?.props.checked).toBe(true);
+  });
+
+  it('speaks the reader’s language', () => {
+    const en = render(SUMMARY, 'en');
+    const enGroup = en.nodes.find((node) => node.props['aria-label'] === 'Built-in search tool');
+    expect(enGroup).toBeDefined();
+    expect(textOf(enGroup?.kids)).toContain(
+      'Hide the built-in web_search so the AI uses web_search_pro',
+    );
+    expect(textOf(en.nodes)).toContain(
+      "Off by default: dsh's built-in web_search stays on the AI's tool list",
+    );
+
+    const zh = render(SUMMARY, 'zh-CN');
+    const zhGroup = zh.nodes.find((node) => node.props['aria-label'] === '内置搜索工具');
+    expect(zhGroup).toBeDefined();
+    expect(textOf(zhGroup?.kids)).toContain('隐藏内置的 web_search，让 AI 改用 web_search_pro');
+    expect(textOf(zh.nodes)).toContain('默认关闭：dsh 内置的 web_search 留在 AI 的工具清单里');
+  });
+
+  it('sits after the AI permissions and before the footer', () => {
+    const { nodes } = render(SUMMARY);
+    const ai = nodes.findIndex((node) => node.props['aria-label'] === 'AI permissions');
+    const builtin = nodes.findIndex(
+      (node) => node.props['data-dsh-modsearch-hide-builtin'] === 'true',
+    );
+    const footer = nodes.findIndex((node) => node.props.key === 'footer');
+    expect(ai).toBeGreaterThan(-1);
+    expect(builtin).toBeGreaterThan(ai);
+    expect(footer).toBeGreaterThan(builtin);
+  });
+
+  it('carries the switch only when it moved, both ways', () => {
+    const card = evaluate({}).factory(() => ({})).__card;
+    const fresh = card.nextDraft(SUMMARY, 'tavily');
+    expect(card.savePayload(SUMMARY, fresh)).toEqual({});
+    expect(card.savePayload(SUMMARY, { ...fresh, hideBuiltinWebSearch: true })).toEqual({
+      hideBuiltinWebSearch: true,
+    });
+    const fromHidden = card.nextDraft(HIDDEN, 'tavily');
+    expect(card.savePayload(HIDDEN, fromHidden)).toEqual({});
+    expect(card.savePayload(HIDDEN, { ...fromHidden, hideBuiltinWebSearch: false })).toEqual({
+      hideBuiltinWebSearch: false,
+    });
+  });
+
+  it('seeds the draft with what the file holds', () => {
+    const card = evaluate({}).factory(() => ({})).__card;
+    expect(card.nextDraft(SUMMARY, 'tavily').hideBuiltinWebSearch).toBe(false);
+    expect(card.nextDraft(HIDDEN, 'tavily').hideBuiltinWebSearch).toBe(true);
+  });
+
+  it('moves the draft when the box is ticked, and nothing else on it', () => {
+    const card = evaluate({}).factory(() => ({})).__card;
+    const draft = card.nextDraft(SUMMARY, 'tavily');
+    const writes: Array<Record<string, unknown>> = [];
+    const states: unknown[] = [true, SUMMARY, draft, '', ''];
+    let slot = 0;
+    const built: Node[] = [];
+    card.ConfigCard(
+      {
+        createElement: (type: unknown, props: Record<string, unknown> | null, ...kids: unknown[]) => {
+          const node = { type, props: props ?? {}, kids };
+          built.push(node);
+          return node;
+        },
+        useState: () => {
+          const index = slot++ % states.length;
+          return [
+            states[index],
+            (value: unknown) => {
+              if (index === 2) writes.push(value as Record<string, unknown>);
+            },
+          ];
+        },
+        useEffect: () => {},
+        useCallback: (fn: unknown) => fn,
+      },
+      {
+        Input: function Input() {
+          return null;
+        },
+      },
+    )();
+    const tick = built.find(
+      (node) => node.props['data-dsh-modsearch-hide-builtin'] === 'true',
+    ) as Node;
+    (tick.props.onChange as (event: { target: { checked: boolean } }) => void)({
+      target: { checked: true },
+    });
+    expect(writes).toEqual([{ ...draft, hideBuiltinWebSearch: true }]);
+  });
+
+  it('lists the switch among the pending changes when it is ticked', () => {
+    const card = evaluate({}).factory(() => ({})).__card;
+    const fresh = card.nextDraft(SUMMARY, 'tavily');
+    const pending = (run: Rendered) =>
+      run.nodes.find((node) => node.props['data-dsh-modsearch-unsaved'] === 'true');
+    expect(
+      textOf(pending(render(SUMMARY, 'en', undefined, { ...fresh, hideBuiltinWebSearch: true }))?.kids),
+    ).toBe('Not saved yet: built-in web_search. Save writes all of them.');
+    expect(
+      textOf(
+        pending(render(SUMMARY, 'zh-CN', undefined, { ...fresh, hideBuiltinWebSearch: true }))?.kids,
+      ),
+    ).toBe('未保存：内置 web_search。点「保存」一并写入。');
   });
 });

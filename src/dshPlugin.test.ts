@@ -70,6 +70,7 @@ describe('dsh plugin bundle', () => {
 interface RegisteredTool {
   name: string;
   host?: string;
+  description?: string;
   parameters: unknown;
   output: {
     schema: unknown;
@@ -86,6 +87,7 @@ interface RegisteredTool {
 interface RegisteredProvider {
   id: string;
   available: () => boolean;
+  ready?: () => Promise<boolean>;
   search: (
     request: { query: string; maxResults?: number },
     signal?: AbortSignal,
@@ -457,6 +459,9 @@ function house(options: { settings?: Record<string, unknown> | null } = {}) {
   const injected: string[][] = [];
   const tools = new Map<string, RegisteredTool>();
   const providers: RegisteredProvider[] = [];
+  // The registrations whose disposer the plugin called, in order: what a
+  // re-registration of the search provider looks like from the seam's side.
+  const providerDisposals: RegisteredProvider[] = [];
   let disposers: Array<() => void> = [];
   const scope = (services: Record<string, unknown>) => ({
     ...services,
@@ -486,6 +491,9 @@ function house(options: { settings?: Record<string, unknown> | null } = {}) {
     web: {
       registerSearchProvider: (provider: RegisteredProvider) => {
         providers.push(provider);
+        return () => {
+          providerDisposals.push(provider);
+        };
       },
     },
     inject: (deps: string[], run: (scope: unknown) => void) => {
@@ -513,7 +521,7 @@ function house(options: { settings?: Record<string, unknown> | null } = {}) {
     }
     disposers = [];
   };
-  return { routes, namespaces, injected, tools, providers, ctx, unload };
+  return { routes, namespaces, injected, tools, providers, providerDisposals, ctx, unload };
 }
 
 async function callRoute(
@@ -1398,6 +1406,201 @@ describe('dsh settings card route', () => {
       },
       { settingsCard: false },
     );
+  });
+});
+
+describe('the built-in web_search switch', () => {
+  // dsh-tool-web shows its `web_search` to an Agent while ctx.web.searchReady()
+  // answers true, and that asks the selected provider's ready(). The switch
+  // is a top-level boolean in the shared config file, and the provider reads
+  // it on every call, so the answer at agent/created is the file's.
+
+  async function readyOf(stage: ReturnType<typeof house>, index = 0): Promise<boolean> {
+    const provider = stage.providers[index];
+    if (!provider?.ready) {
+      throw new Error(`provider ${index} was not registered with a ready()`);
+    }
+    return await provider.ready();
+  }
+
+  it('leaves the built-in tool alone unless the file says otherwise', async () => {
+    await withConfig({ engine: '' }, async (handler, _file, stage) => {
+      const provider = stage.providers[0] as RegisteredProvider;
+      // available() must stay true: an unavailable configured provider makes
+      // the seam's selection throw, and tool-web reads that as ready.
+      expect(provider.available()).toBe(true);
+      await expect(readyOf(stage)).resolves.toBe(true);
+      const summary = await callRoute(handler as RouteHandler, {
+        method: 'GET',
+        url: '/modsearch/config',
+      });
+      expect(summary.status).toBe(200);
+      expect(summary.body.hideBuiltinWebSearch).toBe(false);
+    });
+  });
+
+  it('takes the built-in tool off the Agents’ lists when the file says so', async () => {
+    await withConfig({ engine: '', hideBuiltinWebSearch: true }, async (handler, _file, stage) => {
+      expect(stage.providers[0]?.available()).toBe(true);
+      await expect(readyOf(stage)).resolves.toBe(false);
+      const summary = await callRoute(handler as RouteHandler, {
+        method: 'GET',
+        url: '/modsearch/config',
+      });
+      expect(summary.body.hideBuiltinWebSearch).toBe(true);
+      // The plugin's own three tools are not what the switch touches.
+      expect([...stage.tools.keys()].sort()).toEqual(['read_page', 'web_search_pro', 'x_search']);
+    });
+  });
+
+  it('reads a hand-edited "true" the same way the CLI reads enabled', async () => {
+    await withConfig({ engine: '', hideBuiltinWebSearch: 'true' }, async (_handler, _file, stage) => {
+      await expect(readyOf(stage)).resolves.toBe(false);
+    });
+  });
+
+  it('stores only an explicit true, and un-sets it on false', async () => {
+    await withConfig({ engine: '' }, async (handler, file) => {
+      const on = await callRoute(handler as RouteHandler, postOf({ hideBuiltinWebSearch: true }));
+      expect(on.status).toBe(200);
+      expect(on.body.hideBuiltinWebSearch).toBe(true);
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual({
+        engine: '',
+        hideBuiltinWebSearch: true,
+      });
+
+      const off = await callRoute(handler as RouteHandler, postOf({ hideBuiltinWebSearch: false }));
+      expect(off.status).toBe(200);
+      expect(off.body.hideBuiltinWebSearch).toBe(false);
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual({ engine: '' });
+    });
+  });
+
+  it('leaves the key alone when a save does not mention it', async () => {
+    await withConfig({ engine: '', hideBuiltinWebSearch: true }, async (handler, file) => {
+      await callRoute(handler as RouteHandler, postOf({ engine: 'tavily' }));
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8'))).toEqual({
+        engine: 'tavily',
+        hideBuiltinWebSearch: true,
+      });
+    });
+  });
+
+  it('re-registers the search provider when a save moves the switch, and only then', async () => {
+    // The seam emits web/providers-changed on unregister and on register, and
+    // every tool-web instance re-asks each Agent; that is the whole path by
+    // which an Agent that already exists learns about the switch.
+    await withConfig({ engine: '' }, async (handler, _file, stage) => {
+      expect(stage.providers).toHaveLength(1);
+      // A save that leaves the switch alone does not touch the registration.
+      await callRoute(handler as RouteHandler, postOf({ engine: 'tavily' }));
+      expect(stage.providers).toHaveLength(1);
+      expect(stage.providerDisposals).toEqual([]);
+
+      // On: the old registration goes, a new one comes, and it reads the file.
+      await callRoute(handler as RouteHandler, postOf({ hideBuiltinWebSearch: true }));
+      expect(stage.providers).toHaveLength(2);
+      expect(stage.providerDisposals).toEqual([stage.providers[0]]);
+      await expect(readyOf(stage, 1)).resolves.toBe(false);
+
+      // Writing the value the file already holds is not a move.
+      await callRoute(handler as RouteHandler, postOf({ hideBuiltinWebSearch: true }));
+      expect(stage.providers).toHaveLength(2);
+
+      // Off again: the same dance, and the new registration answers true.
+      await callRoute(handler as RouteHandler, postOf({ hideBuiltinWebSearch: false }));
+      expect(stage.providers).toHaveLength(3);
+      expect(stage.providerDisposals).toEqual([stage.providers[0], stage.providers[1]]);
+      await expect(readyOf(stage, 2)).resolves.toBe(true);
+    });
+  });
+
+  it('survives a restart: a fresh plugin load answers with the file it kept', async () => {
+    // @ts-expect-error untyped on purpose
+    const plugin = (await import('../dsh/index.js')) as {
+      apply: (ctx: unknown, config?: Record<string, unknown>) => void;
+    };
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'modsearch-home-'));
+    const restoreHome = isolateHome(home);
+    try {
+      const file = path.join(home, '.modsearch', 'config.json');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ engine: '' }));
+      const before = house();
+      plugin.apply(before.ctx as never, {});
+      await callRoute(before.routes['modsearch-config'] as RouteHandler, {
+        method: 'POST',
+        url: '/modsearch/config',
+        [Symbol.asyncIterator]: async function* () {
+          yield Buffer.from(JSON.stringify({ hideBuiltinWebSearch: true }));
+        },
+      });
+      before.unload();
+      // Nothing about the switch is held in the plugin's memory: the second
+      // load reads the same file and answers the same way.
+      const after = house();
+      plugin.apply(after.ctx as never, {});
+      await expect(readyOf(after)).resolves.toBe(false);
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8')).hideBuiltinWebSearch).toBe(true);
+    } finally {
+      restoreHome();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('still answers the save when the seam refuses the re-registration', async () => {
+    // The file is written before the provider is re-registered. A seam that
+    // throws (a duplicate id, say) must not turn a saved switch into a 400:
+    // the Agents created from here on still read the file.
+    // @ts-expect-error untyped on purpose
+    const plugin = (await import('../dsh/index.js')) as {
+      apply: (ctx: unknown, config?: Record<string, unknown>) => void;
+    };
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'modsearch-home-'));
+    const restoreHome = isolateHome(home);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fs.mkdirSync(path.join(home, '.modsearch'), { recursive: true });
+      fs.writeFileSync(
+        path.join(home, '.modsearch', 'config.json'),
+        JSON.stringify({ engine: '' }),
+      );
+      const stage = house();
+      const register = stage.ctx.web.registerSearchProvider;
+      let calls = 0;
+      stage.ctx.web.registerSearchProvider = (provider: RegisteredProvider) => {
+        calls += 1;
+        if (calls > 1) {
+          throw new Error('a web provider with id "modsearch" is already registered');
+        }
+        return register(provider);
+      };
+      plugin.apply(stage.ctx as never, {});
+      const saved = await callRoute(stage.routes['modsearch-config'] as RouteHandler, {
+        method: 'POST',
+        url: '/modsearch/config',
+        [Symbol.asyncIterator]: async function* () {
+          yield Buffer.from(JSON.stringify({ hideBuiltinWebSearch: true }));
+        },
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.body.hideBuiltinWebSearch).toBe(true);
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(String(errors.mock.calls[0]?.[0])).toMatch(/search provider was not re-registered/);
+    } finally {
+      errors.mockRestore();
+      restoreHome();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('no longer steers the model to the built-in tool it may not have', async () => {
+    const { tools } = await load();
+    const description = toolNamed(tools, 'web_search_pro').description as string;
+    // The description used to end "Prefer the plain web_search for ordinary
+    // lookups" — a pointer to a tool this switch may have taken off the list.
+    expect(description).not.toMatch(/Prefer the plain web_search/);
+    expect(description).toMatch(/whenever the host offers no web_search/);
   });
 });
 

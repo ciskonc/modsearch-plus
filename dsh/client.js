@@ -86,6 +86,10 @@ window.__ModuleLoader__.load({
         allowParallel: 'Allow the AI to run parallel multi-engine searches',
         aiHint:
           'Off by default. Pinned engines cost only what you would spend yourself; a parallel run bills every whitelisted engine, so the two are separate switches.',
+        builtinSection: 'Built-in search tool',
+        hideBuiltinWebSearch: 'Hide the built-in web_search so the AI uses web_search_pro',
+        builtinHint:
+          "Off by default: dsh's built-in web_search stays on the AI's tool list, running the same chain with native citation cards. On, it leaves the list from the next step of every Session — web_search_pro, x_search and read_page stay, and web_fetch is untouched. Takes effect on save, without a restart.",
         chainSection: 'Chain order & health',
         chainHint:
           'Drag a row to reorder the chain (top tried first): held over the upper half of a row it drops in before that row, over the lower half after it, and a line marks the edge. The arrow buttons move it one step. The dot is the last real call: green succeeded, red failed, grey never called. Each row carries two ticks: the first joins the parallel set, the second keeps the engine in the failover chain.',
@@ -169,6 +173,7 @@ window.__ModuleLoader__.load({
         dirtyOrder: 'chain order',
         dirtyParallel: 'parallel ticks',
         dirtyAi: 'AI permissions',
+        dirtyBuiltin: 'built-in web_search',
         dirtyChannel: 'Zhipu channel',
         unsaved: 'Not saved yet: {list}. Save writes all of them.',
         listSep: ', ',
@@ -188,6 +193,10 @@ window.__ModuleLoader__.load({
         allowParallel: '允许 AI 并行调用多个搜索引擎',
         aiHint:
           '默认关闭。指定渠道只花你自己点名才会花的钱；并行会真实调用白名单里的每个引擎，所以两者分开控制。',
+        builtinSection: '内置搜索工具',
+        hideBuiltinWebSearch: '隐藏内置的 web_search，让 AI 改用 web_search_pro',
+        builtinHint:
+          '默认关闭：dsh 内置的 web_search 留在 AI 的工具清单里，跑同一条引擎链并保留原生引用卡片。开启后，从每个会话的下一步起它不再出现在清单里——web_search_pro、x_search、read_page 不受影响，web_fetch 也不动。保存即生效，无需重启。',
         chainSection: '链序与健康',
         chainHint:
           '拖动整行调整顺序（越靠上越先尝试）：停在某一行的上半部分就插到它前面，停在下半部分就插到它后面，插入位置会画线标出；也可以用箭头逐格移动。圆点是最近一次真实调用的结果：绿=成功，红=失败，灰=从未调用。每行两个勾：左边是参与并行，右边是参与故障转移。',
@@ -254,6 +263,7 @@ window.__ModuleLoader__.load({
         dirtyOrder: '链序',
         dirtyParallel: '并行勾选',
         dirtyAi: 'AI 权限',
+        dirtyBuiltin: '内置 web_search',
         dirtyChannel: '智谱通道',
         unsaved: '未保存：{list}。点「保存」一并写入。',
         listSep: '、',
@@ -333,6 +343,8 @@ window.__ModuleLoader__.load({
             allowParallel: summary.ai?.allowParallel === true,
           },
         ),
+        // The built-in web_search switch, seeded the same way.
+        hideBuiltinWebSearch: summary.hideBuiltinWebSearch === true,
         order: chainEngines(summary).slice(),
         parallel: Object.fromEntries(
           CHAIN_ENGINES.map((name) => [name, summary.engines?.[name]?.parallel === true]),
@@ -471,6 +483,10 @@ window.__ModuleLoader__.load({
       }
       if (Object.keys(ai).length > 0) {
         payload.ai = ai;
+      }
+      // The built-in web_search switch: carried only when it moved.
+      if ((draft.hideBuiltinWebSearch === true) !== (summary.hideBuiltinWebSearch === true)) {
+        payload.hideBuiltinWebSearch = draft.hideBuiltinWebSearch === true;
       }
       // The ordering: carried only when the visible order moved. The payload
       // is the whole chain, not just the rows on screen: the host numbers the
@@ -1125,6 +1141,9 @@ window.__ModuleLoader__.load({
               (draft.ai?.allowParallel === true) !== (summary.ai?.allowParallel === true)
             ) {
               pending.push(t.dirtyAi);
+            }
+            if ((draft.hideBuiltinWebSearch === true) !== (summary.hideBuiltinWebSearch === true)) {
+              pending.push(t.dirtyBuiltin);
             }
             if (orderMoved) {
               pending.push(t.dirtyOrder);
@@ -1912,6 +1931,52 @@ window.__ModuleLoader__.load({
                 ),
                 'ai-permissions',
                 t.aiSection,
+              ),
+              fieldRow(
+                h(
+                  'span',
+                  null,
+                  t.builtinSection,
+                  h(
+                    'span',
+                    {
+                      style: {
+                        color: 'var(--dsw-alias-label-tertiary, rgba(127,127,127,0.8))',
+                        fontWeight: 400,
+                        marginLeft: '8px',
+                      },
+                    },
+                    t.builtinHint,
+                  ),
+                ),
+                h(
+                  'div',
+                  {
+                    role: 'group',
+                    'aria-label': t.builtinSection,
+                    style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '2px' },
+                  },
+                  h(
+                    'label',
+                    { style: { display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px' } },
+                    h('input', {
+                      type: 'checkbox',
+                      'data-dsh-modsearch-hide-builtin': 'true',
+                      checked: draft.hideBuiltinWebSearch === true,
+                      onChange: (event) => {
+                        draftState[1](
+                          Object.assign({}, draft, {
+                            hideBuiltinWebSearch: event.target.checked,
+                          }),
+                        );
+                        noteState[1]('');
+                      },
+                    }),
+                    h('span', null, t.hideBuiltinWebSearch),
+                  ),
+                ),
+                'builtin-web-search',
+                t.builtinSection,
               ),
               h(
                 'div',

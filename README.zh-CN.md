@@ -103,7 +103,7 @@ git clone https://github.com/ciskonc/modsearch-plus.git
 <details>
 <summary>设置卡片</summary>
 
-在 DeepSeek Harness 设置卡片中选择首选引擎、填入 API key、配置自托管端点、勾选参与故障转移的引擎。保存即生效；已保存的 key 不会发送到浏览器。
+在 DeepSeek Harness 设置卡片中选择首选引擎、填入 API key、配置自托管端点、勾选参与故障转移的引擎。还有一个独立开关，可把 DSH 内置的 `web_search` 从 AI 的工具清单里拿掉，让 AI 改用预算更足、能指定引擎的 `web_search_pro`；取消勾选即恢复内置工具。保存即生效；已保存的 key 不会发送到浏览器。
 
 </details>
 
@@ -118,6 +118,7 @@ git clone https://github.com/ciskonc/modsearch-plus.git
 
 | 插件版本 | 实测 DSH | 说明 |
 |---|---|---|
+| 5.11.10（2026-12-15） | 0.3.0-rc.1 | 设置卡片新增「隐藏内置的 web_search」开关：开启后 AI 的工具清单里不再出现 DSH 内置 `web_search`（`web_search_pro`、`x_search`、`read_page` 保留），保存即生效、无需重启；`web_search_pro` 的描述不再引导模型优先用内置工具 |
 | 5.11.0（2026-11-21） | 0.2.2-rc.5 | 两个智谱引擎合并为单个 `zhipu` 引擎，带 `channel` 设置（`auto` / `coding` / `rest`）；设置卡片把引擎链排成可拖拽的单列。破坏性变更：`glm-coding.*` 与 `glm.*` 配置不迁移，密钥需改设 `zhipu.apiKey` |
 | 5.10.15（2026-11-20） | 0.2.2-rc.5 | 包元数据改为指向本 fork；新增 `screenshots.json` |
 | 5.10.14 | 0.2.2-rc.5 | DSH rc.5 设置卡片修复 |

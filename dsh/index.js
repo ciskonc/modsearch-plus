@@ -60,8 +60,11 @@ export const name = 'modsearch';
 export const inject = ['tools', 'web'];
 
 export function apply(ctx, config = {}) {
+  // The search provider's registration, kept so a settings save that moved
+  // the built-in web_search switch can re-register it (see onBuiltinSwitchMoved).
+  let providerDispose = null;
   if (config.searchProvider !== false) {
-    registerSearchProvider(ctx, config);
+    providerDispose = registerSearchProvider(ctx, config);
   }
   // The fork's three-mode search tool. It sits BESIDE the seam's web_search
   // (which keeps the default priority chain and its citation cards) under the
@@ -95,7 +98,25 @@ export function apply(ctx, config = {}) {
   if (config.settingsCard !== false && typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (scope) => {
       try {
-        registerConfigRoute(scope);
+        registerConfigRoute(scope, {
+          // The built-in web_search is visible to an Agent while the seam's
+          // searchReady() answers true, and that asks the selected provider's
+          // ready(). A save that moved hideBuiltinWebSearch re-registers the
+          // provider: the seam emits web/providers-changed on unregister and
+          // on register, every tool-web instance re-asks each Agent, and the
+          // next step of every Session declares web_search or drops it. No
+          // restart. When the seam surface moved there is nothing to refresh.
+          onBuiltinSwitchMoved: () => {
+            // Null when the seam surface moved; undefined if a seam took the
+            // registration and returned nothing. Either way there is nothing
+            // to dispose and re-register.
+            if (!providerDispose) {
+              return;
+            }
+            providerDispose();
+            providerDispose = registerSearchProvider(ctx, config);
+          },
+        });
       } catch (error) {
         console.error(`[modsearch] settings card route skipped: ${error}`);
       }
@@ -140,19 +161,30 @@ export function apply(ctx, config = {}) {
  * router always ship, so it answers true and leaves the honest verdict to
  * execution: a run with no usable engine fails with the per-engine attempt
  * list, which beats a silent false here.
+ *
+ * `ready()` is the seam's per-Agent visibility check (dsh-tool-web asks it
+ * through ctx.web.searchReady before an Agent sees web_search): false takes
+ * the built-in tool off every Agent's list while the plugin's own
+ * web_search_pro stays. `available()` must stay true regardless — a
+ * configured provider that is unavailable makes the seam's selection throw,
+ * and tool-web reads a failed selection as ready, so the tool would show up
+ * and fail at execution instead. The switch is read per call from the shared
+ * config, so the answer at agent/created is the file's, not a copy from load
+ * time. Returns the registration's disposer for the re-registration above.
  */
 function registerSearchProvider(ctx, config) {
   if (typeof ctx.web?.registerSearchProvider !== 'function') {
     // A developer-preview surface move: degrade to the tools-only plugin,
     // but say so in the harness log instead of vanishing.
     console.error('[modsearch] web seam has no registerSearchProvider; search provider skipped');
-    return;
+    return null;
   }
   const timeoutMs = config.providerTimeoutMs ?? PROVIDER_TIMEOUT_MS;
   const deadlineMs = config.providerDeadlineMs ?? PROVIDER_DEADLINE_MS;
-  ctx.web.registerSearchProvider({
+  return ctx.web.registerSearchProvider({
     id: 'modsearch',
     available: () => true,
+    ready: async () => !builtinWebSearchHidden(readModsearchConfig()),
     async search(request, signal) {
       const args = [
         '-q',
@@ -339,6 +371,16 @@ function aiSettingsOf(config) {
 }
 
 /**
+ * Whether the card took dsh's built-in web_search off the Agents' lists: a
+ * top-level boolean in the shared config, and only `true` is ever written,
+ * since the default is to leave the built-in tool alone. A hand-edited
+ * "true" counts, the same tolerance the CLI gives `enabled`.
+ */
+function builtinWebSearchHidden(config) {
+  return coerceBoolean(config?.hideBuiltinWebSearch) === true;
+}
+
+/**
  * The fork's three-mode search tool, web_search_pro. Three shapes behind two
  * permission switches the settings card owns:
  *
@@ -361,7 +403,7 @@ function registerWebSearchTool(ctx) {
     name: 'web_search_pro',
     host: 'independent',
     description:
-      'Multi-mode web search through the modsearch engine chain. Default: the user\'s priority chain, one engine at a time with automatic failover. "engines" pins named engines for this run; "mode": "parallel" fans the query across several whitelisted engines at once and fuses the hits — every engine really bills, so reserve it for deep research. Prefer the plain web_search for ordinary lookups; reach for this one when a task needs a specific engine or cross-checked research.',
+      'Multi-mode web search through the modsearch engine chain. Default: the user\'s priority chain, one engine at a time with automatic failover. "engines" pins named engines for this run; "mode": "parallel" fans the query across several whitelisted engines at once and fuses the hits — every engine really bills, so reserve it for deep research. Reach for it whenever a task needs a specific engine or cross-checked research, or whenever the host offers no web_search.',
     parameters: {
       type: 'object',
       properties: {
@@ -922,6 +964,7 @@ function engineSummary(config = readModsearchConfig(), env = process.env) {
     keyless: KEYLESS_ENGINES,
     models: MODEL_ENGINES,
     ai: aiSettingsOf(config),
+    hideBuiltinWebSearch: builtinWebSearchHidden(config),
     // The last real outcome per engine, straight from the state file: this is
     // what the traffic lights render, and a probe (POST /modsearch/probe)
     // refreshes it by running real searches through the CLI.
@@ -966,6 +1009,7 @@ function readHealthState() {
  */
 function applyCardSettings(patch) {
   const config = readModsearchConfig();
+  const builtinBefore = builtinWebSearchHidden(config);
   if (patch?.engine !== undefined) {
     const pin = typeof patch.engine === 'string' ? patch.engine.trim() : '';
     if (pin === '') {
@@ -996,6 +1040,15 @@ function applyCardSettings(patch) {
     }
     if (Object.keys(config.ai).length === 0) {
       delete config.ai;
+    }
+  }
+  // The built-in web_search switch, same shape: off is the default, so a
+  // false un-sets it.
+  if (typeof patch?.hideBuiltinWebSearch === 'boolean') {
+    if (patch.hideBuiltinWebSearch) {
+      config.hideBuiltinWebSearch = true;
+    } else {
+      delete config.hideBuiltinWebSearch;
     }
   }
   // The drag ordering: a full list of search-engine names, first is tried
@@ -1225,6 +1278,10 @@ function applyCardSettings(patch) {
     }
   }
   writeConfigFile(config);
+  // What the host must act on beyond the file: the search provider's ready()
+  // reads the switch per call, so a moved switch needs the seam to re-ask
+  // every Agent, which the caller triggers by re-registering the provider.
+  return { builtinSwitchMoved: builtinWebSearchHidden(config) !== builtinBefore };
 }
 
 /**
@@ -1389,8 +1446,13 @@ function isCrossSiteRequest(req) {
  * on without a restart. Held by an effect, the route goes when the plugin
  * does. Left loose, it kept serving the config file for a plugin that was off
  * and made the next switch-on a duplicate registration.
+ *
+ * `hooks.onBuiltinSwitchMoved` runs after a save moved hideBuiltinWebSearch.
+ * A failure there is logged and the save still answers 200: the file already
+ * holds the switch, so the Agents created from here on see its answer; only
+ * the Agents that exist at that moment keep the previous one until a restart.
  */
-function registerConfigRoute(ctx) {
+function registerConfigRoute(ctx, hooks = {}) {
   const route = {
     name: 'modsearch-config',
     kind: 'exact',
@@ -1435,11 +1497,20 @@ function registerConfigRoute(ctx) {
           }
           chunks.push(chunk);
         }
-        applyCardSettings(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        const moved = applyCardSettings(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         // The cached verdict was about the file this save just rewrote. Serving
         // it for another minute would tell the card an engine is still unset
         // right after the key that sets it was stored.
         readinessCache = null;
+        if (moved.builtinSwitchMoved) {
+          try {
+            hooks.onBuiltinSwitchMoved?.();
+          } catch (error) {
+            console.error(
+              `[modsearch] built-in web_search switch saved, but the search provider was not re-registered: ${error}`,
+            );
+          }
+        }
         send(200, engineSummary());
       } catch (error) {
         send(400, { error: String(error?.message ?? error) });

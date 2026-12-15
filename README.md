@@ -103,7 +103,7 @@ There are no commands to memorize. After install, the search ability is simply t
 <details>
 <summary>Settings card</summary>
 
-In the DeepSeek Harness settings card you pick a preferred engine, enter API keys, set a self-hosted endpoint, and tick the engines that join the failover chain. Saving takes effect immediately, and keys already stored are never sent to the browser.
+In the DeepSeek Harness settings card you pick a preferred engine, enter API keys, set a self-hosted endpoint, and tick the engines that join the failover chain. A switch of its own takes DSH's built-in `web_search` off the AI's tool list, so the AI uses `web_search_pro` with its full budget and engine controls; un-tick it to bring the built-in tool back. Saving takes effect immediately, and keys already stored are never sent to the browser.
 
 </details>
 
@@ -118,6 +118,7 @@ The engine chain becomes the search provider of DSH's native web seam — the bu
 
 | Plugin version | DSH version tested | Notes |
 |---|---|---|
+| 5.11.10 (2026-12-15) | 0.3.0-rc.1 | Settings-card switch to hide DSH's built-in `web_search` from the AI's tool list (`web_search_pro`, `x_search`, `read_page` stay); takes effect on save, no restart. `web_search_pro` no longer tells the model to prefer the built-in tool |
 | 5.11.0 (2026-11-21) | 0.2.2-rc.5 | The two Zhipu engines merge into one `zhipu` engine with a `channel` setting (`auto` / `coding` / `rest`); the settings card lays the chain out as one draggable column. Breaking: `glm-coding.*` and `glm.*` settings are not migrated, set the key as `zhipu.apiKey` |
 | 5.10.15 (2026-11-20) | 0.2.2-rc.5 | Repository metadata now points at this fork; `screenshots.json` added |
 | 5.10.14 | 0.2.2-rc.5 | Settings card fix for DSH rc.5 |

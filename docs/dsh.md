@@ -114,6 +114,8 @@ Every engine is checked by default. Unchecking one writes only `enabled: false`.
 
 Official Tavily, Exa, Firecrawl, and Keenable endpoints live in the provider code. The base URL field is an override only. Leaving it blank or clearing it uses the built-in official address and writes no default URL into the config file.
 
+The section "Built-in search tool" holds one checkbox: hide dsh's built-in `web_search` so the model uses `web_search_pro` instead. Off is the default and writes nothing to the file. On writes `hideBuiltinWebSearch: true`; un-ticking deletes the key. `x_search`, `read_page` and dsh's own `web_fetch` are not touched. dsh asks the web seam, per Agent, whether the selected search provider is ready before it shows `web_search`, and ModSearch answers that question from this switch; a save re-registers the provider so dsh asks again, which is why the tool leaves every Session's list from its next step and comes back the same way, with no restart. The setting lives in the config file, so it survives a restart and every profile on the machine shares it.
+
 Everything else stays CLI only, including `bin`, `allowPrivateNetwork`, `cooldown` and `keylessFetch`. A card save copies them through untouched, and cannot create them.
 
 Key handling:
